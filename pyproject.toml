@@ -1,0 +1,16 @@
+[project]
+name = "sortdesk"
+version = "0.1.0"
+description = "A shift-lead desk for a simulated parcel sort center"
+requires-python = ">=3.11"
+dependencies = ["numpy>=2.0", "pandas>=2.2", "psycopg[binary]>=3.2"]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+pythonpath = ["sim"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
