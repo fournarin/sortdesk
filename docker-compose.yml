@@ -1,3 +1,18 @@
+x-dev: &dev
+  build: .
+  image: sortdesk-dev
+  volumes:
+    - .:/work
+  environment:
+    PYTHONPATH: /work/sim:/work/app
+    SORTDESK_DSN: postgresql://postgres:postgres@db:5432/sortdesk
+    AGENT_DSN: postgresql://agent_ro:agent_ro@db:5432/sortdesk
+    OUTBOX_DSN: postgresql://outbox_writer:outbox_writer@db:5432/sortdesk
+    PGHOST: db
+    PGUSER: postgres
+    PGPASSWORD: postgres
+    PGDATABASE: sortdesk
+
 services:
   db:
     image: pgvector/pgvector:pg17
@@ -6,14 +21,29 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
     ports:
-      - "5432:5432"
+      # Local only. 5433 so it does not collide with a PostgreSQL installed on the host.
+      - "127.0.0.1:${DB_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d sortdesk"]
+      # -h 127.0.0.1: the temporary server used while initialising only listens on a socket
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d sortdesk"]
       interval: 2s
-      retries: 30
+      retries: 60
+
+  dev:
+    <<: *dev
+    profiles: [tools]
+
+  app:
+    <<: *dev
+    command: uvicorn sortdesk_app.api:app --host 0.0.0.0 --port 8000 --reload --reload-dir app
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
 
 volumes:
   pgdata:
