@@ -9,7 +9,8 @@ public.
 runs end to end: one placeholder dbt model, an API that answers "which truck is still
 waiting on the most parcels" from SQL, and one page. The real KPI models, the LLM agent,
 evals and the proper screens come next. What it should do is in [SPEC.md](SPEC.md),
-why it is built this way in [docs/adr](docs/adr).
+why it is built this way in [docs/adr](docs/adr), and how to work on it in
+[docs/development.md](docs/development.md).
 
 ## The sort center
 
