@@ -27,6 +27,7 @@ What to build and why: SPEC.md. Tech choices: docs/adr/.
 - Times are `timestamptz`, shown in Asia/Bangkok. A datetime without a zone sent to the API is read as Bangkok time.
 - `ops.outbound_trip.status` is the final status. Keep it out of `kpi`, which answers "as of" a time.
 - Reloading data drops `kpi`; run `make kpi` afterwards.
+- The same seed with a different `--days` gives different numbers for the same moment, so compare loads of equal length.
 - `db/init/` runs on a new database volume and again on every data load, so keep it idempotent.
 - Docker publishes PostgreSQL on 5433, not 5432.
 - Tests marked `db` skip themselves when the database or `kpi` tables are missing, so a green run can leave them out. Look for skips.
