@@ -1,0 +1,26 @@
+version: 2
+
+sources:
+  - name: ops
+    description: What the sort center systems record (scans, trips, staff). Written by the simulator.
+    schema: ops
+    tables:
+      - name: scan_event
+        description: One row per scan. About 18M rows for 28 days.
+      - name: parcel
+      - name: inbound_trip
+      - name: outbound_trip
+      - name: sorter_state
+        description: Periods when the sorter was down or slow. Running otherwise.
+      - name: attendance
+      - name: labor_plan
+      - name: volume_forecast
+  - name: ref
+    description: Reference data that rarely changes.
+    schema: ref
+    tables:
+      - name: dest_hub
+      - name: chute
+      - name: station
+      - name: staff
+      - name: outbound_route

@@ -5,7 +5,7 @@ A desk for the shift lead of a parcel sort center: live KPIs, an agent you can a
 move people. Everything runs on simulated data, because no real sort-center data is
 public.
 
-**Status:** work in progress. The simulator and database are done. The dbt models,
+**Status:** work in progress. The simulator, database and dbt models are done. The
 agent, evals and screens come next.
 
 ## The sort center
@@ -42,6 +42,7 @@ Needs Docker and [uv](https://docs.astral.sh/uv/).
 ```bash
 make data        # start PostgreSQL and load 28 days (about 2-3 minutes)
 make data-small  # or 7 days
+make kpi         # build the dbt models and run their tests (about 40 seconds)
 make test
 ```
 
@@ -54,10 +55,28 @@ Connect with `psql postgresql://postgres:postgres@localhost:5432/sortdesk`.
 | `ref` | hubs, chutes, stations, staff, outbound routes |
 | `ops` | inbound trucks, parcels, every scan, outbound trucks, sorter state, attendance, labour plan, volume forecast |
 | `truth` | injected incidents and the parcels they made late (hidden from the agent) |
-| `mart` | dbt models (to come) |
+| `staging` | dbt views that clean up `ref` and `ops` (not visible to the agent) |
+| `mart` | dbt tables the agent and the screens read |
 
 A parcel's life is in `ops.scan_event`: `arrive`, `unload`, `induct`, `sort`,
 `load`, `depart`, plus `noread`, `missort` and `rework` when something goes wrong.
 A parcel is late when it leaves on a later truck than `ops.parcel.promised_trip_id`,
 the first truck whose cut-off is at least 2.5 hours after the inbound truck was
 planned to arrive.
+
+## KPI models
+
+Built with dbt in [`transform/`](transform). Each table has one row per thing named
+in its first column.
+
+| model | one row per | used for |
+| --- | --- | --- |
+| `fct_parcel_journey` | parcel | time in each stage, `sla_status` (on_time, missed, not_due) |
+| `fct_outbound_trip` | outbound truck | parcels promised to it and how many made it |
+| `fct_hourly_flow` | hour | parcels in and through each stage, backlog, sorter down minutes |
+| `fct_shift_staffing` | shift and role | heads planned vs heads who showed up, overtime |
+| `fct_daily_kpi` | day | on-time rate, dwell p50/p90, missort and no-read rates, forecast error |
+
+`dbt build` runs 26 tests along with the models, including checks that no parcel
+reaches a stage before the previous one and that daily totals add up. CI runs the
+same build on a 7-day simulation.

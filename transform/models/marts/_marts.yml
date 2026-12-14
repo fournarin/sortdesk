@@ -1,0 +1,58 @@
+version: 2
+
+models:
+  - name: fct_parcel_journey
+    description: >
+      One row per parcel, from arrival to departure. sla_status says whether it
+      left on the truck it was promised (on_time), on a later one or not at all
+      (missed), or whether its truck leaves after the data ends (not_due).
+    columns:
+      - name: parcel_id
+        data_tests: [unique, not_null]
+      - name: arrived_at
+        data_tests: [not_null]
+      - name: sla_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [on_time, missed, not_due]
+      - name: outbound_trip_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_outbound_trip')
+                field: outbound_trip_id
+      - name: promised_trip_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_outbound_trip')
+                field: outbound_trip_id
+
+  - name: fct_outbound_trip
+    description: One row per outbound truck, with how many promised parcels made it.
+    columns:
+      - name: outbound_trip_id
+        data_tests: [unique, not_null]
+
+  - name: fct_hourly_flow
+    description: One row per hour. Parcels through each stage, backlog, sorter down and slow minutes.
+    columns:
+      - name: hour_start
+        data_tests: [unique, not_null]
+
+  - name: fct_shift_staffing
+    description: One row per shift date, shift and role. Planned heads against who showed up.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "shift_date || '-' || shift || '-' || role"
+
+  - name: fct_daily_kpi
+    description: One row per operating day (arrival date, Bangkok time).
+    columns:
+      - name: op_date
+        data_tests: [unique, not_null]
+      - name: on_time_rate
+        data_tests: [not_null]

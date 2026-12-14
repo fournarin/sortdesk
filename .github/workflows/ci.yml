@@ -3,8 +3,26 @@ on: [push, pull_request]
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: sortdesk
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      SORTDESK_DSN: postgresql://postgres:postgres@localhost:5432/sortdesk
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: uv sync
       - run: uv run pytest -q
+      - name: Simulate 7 days and load them
+        run: PYTHONPATH=sim uv run python -m sortdesk_sim --days 7
+      - name: Build and test the dbt models
+        working-directory: transform
+        run: uv run dbt build --profiles-dir .

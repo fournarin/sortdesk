@@ -1,0 +1,33 @@
+version: 2
+
+models:
+  - name: stg_scan_event
+    description: One row per scan, renamed. trip_id becomes outbound_trip_id because the hub has inbound trips too.
+    columns:
+      - name: parcel_id
+        data_tests: [not_null]
+      - name: scan_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [arrive, unload, induct, noread, sort, missort, rework, load, depart]
+
+  - name: stg_parcel
+    columns:
+      - name: parcel_id
+        data_tests: [unique, not_null]
+      - name: size_class
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [small, medium, large]
+
+  - name: stg_outbound_trip
+    columns:
+      - name: outbound_trip_id
+        data_tests: [unique, not_null]
+      - name: status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [departed, cancelled, scheduled]
