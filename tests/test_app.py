@@ -2,6 +2,7 @@
 
 from datetime import datetime
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from sortdesk_app import api, tools
@@ -141,3 +142,13 @@ def test_no_draft_and_no_pause_when_nothing_is_waiting(client, monkeypatch):
     a = ask(client)
     assert a["draft"] is None
     assert decide(client, a["thread_id"], True).status_code == 404
+
+
+def test_a_database_error_is_reported_not_crashed(client, monkeypatch):
+    def fail(*args, **kwargs):
+        raise psycopg.errors.QueryCanceled("statement timeout")
+
+    monkeypatch.setattr(api.tools, "trips_at_risk", fail)
+    r = client.post("/api/ask", json={"question": "?", "as_of": "2026-12-13T20:40"})
+    assert r.status_code == 503
+    assert "QueryCanceled" in r.json()["detail"]

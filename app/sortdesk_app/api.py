@@ -6,6 +6,7 @@ from datetime import datetime
 from importlib.resources import files
 from typing import Any
 
+import psycopg
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from langchain_core.runnables import RunnableConfig
@@ -87,10 +88,13 @@ def health() -> dict[str, Any]:
 @app.post("/api/ask")
 def ask(req: AskRequest) -> AskResponse:
     thread_id = uuid.uuid4().hex
-    state = graph.invoke(
-        {"question": req.question, "as_of": _local(req.as_of).isoformat(), "hours": req.hours},
-        _config(thread_id),
-    )
+    try:
+        state = graph.invoke(
+            {"question": req.question, "as_of": _local(req.as_of).isoformat(), "hours": req.hours},
+            _config(thread_id),
+        )
+    except psycopg.Error as exc:  # e.g. data is being reloaded, or the 5 s limit
+        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
     return AskResponse(**state["answer"], simulated=True, thread_id=thread_id, draft=state.get("draft"))
 
 
