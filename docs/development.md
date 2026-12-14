@@ -4,25 +4,31 @@ What to build and why: SPEC.md. Tech choices: docs/adr/.
 
 ## Commands
 
-- `make data-small` / `make data`: start Postgres in Docker and load 7 / 28 simulated days
-- `make kpi`: build and test the dbt models (schema `mart`)
-- `make app`: API and page on http://localhost:8000
-- `make check`: ruff, mypy and pytest. Run it before every commit.
-- One test: `uv run pytest tests/test_app.py -q -k <name>`
+- `make demo`: everything from nothing, page on http://localhost:8000
+- `make data-demo` (to 13 Dec), `make data` (28 days): load data, then `make kpi`
+- `make check`: ruff, mypy and pytest in the dev container. Run it before every commit.
+- One test: `docker compose run --rm dev pytest tests/test_app.py -q -k <name>`
+- Add a package: `docker compose run --rm --no-deps dev uv add <name>`, then `make build`
 
 ## Conventions
 
-- Python 3.11+, uv for everything. Add packages with `uv add`, never pip.
+- Never install dependencies on the host. No `uv run`, `uv sync` or pip outside a container (CI is the exception).
+- Python 3.11+, uv inside the container, never pip.
 - `sim/` is the simulator, `dbt/` the KPI models, `app/` the API, agent and page, `tests/` all tests.
-- The app connects only as `agent_ro` (AGENT_DSN). It is read-only and cannot see the `truth` schema. Never give the app the admin DSN.
+- The agent reads as `agent_ro` (the `kpi` schema only). Approved messages are written as `outbox_writer`. Never give the app the admin DSN.
+- Anything that sends goes behind the LangGraph interrupt in `app/sortdesk_app/agent.py`.
 - Every agent tool takes an `as_of` time and reads nothing after it.
+- Data is simulated: say so wherever it is shown or sent.
 - User-facing text is Thai. Code, comments and commit messages are English.
 - Commit straight to main with short plain messages.
 
 ## Gotchas
 
 - Times are `timestamptz`, shown in Asia/Bangkok. A datetime without a zone sent to the API is read as Bangkok time.
-- `ops.outbound_trip.status` is the final status. Don't use it in anything that answers "as of" a time.
-- dbt reads PG* variables; defaults match docker-compose.yml. Run it from `dbt/` with `--profiles-dir .`.
-- Tests marked `db` skip themselves when the database or the `mart` tables are missing, so a green run without Docker doesn't cover them.
+- `ops.outbound_trip.status` is the final status. Keep it out of `kpi`, which answers "as of" a time.
+- Reloading data drops `kpi`; run `make kpi` afterwards.
+- `db/init/` runs on a new database volume and again on every data load, so keep it idempotent.
+- Docker publishes PostgreSQL on 5433, not 5432.
+- Tests marked `db` skip themselves when the database or `kpi` tables are missing, so a green run can leave them out. Look for skips.
+- Paused approvals are held in memory; restarting the app (or editing `app/`) forgets them.
 - Keep secrets in `.env` (git-ignored). Put every new setting in `.env.example` too.

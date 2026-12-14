@@ -5,11 +5,14 @@ A desk for the shift lead of a parcel sort center: live KPIs, an agent you can a
 move people. Everything runs on simulated data, because no real sort-center data is
 public.
 
-**Status:** work in progress. The simulator and database are done, and a thin path
-runs end to end: one placeholder dbt model, an API that answers "which truck is still
-waiting on the most parcels" from SQL, and one page. The real KPI models, the LLM agent,
-evals and the proper screens come next. What it should do is in [SPEC.md](SPEC.md),
-why it is built this way in [docs/adr](docs/adr), and how to work on it in
+**All data here is simulated.** No real company's parcels, staff or systems.
+
+**Status:** work in progress. A thin path runs end to end: simulator, placeholder dbt
+models in the `kpi` schema, a LangGraph graph that answers "which truck still has the
+most parcels waiting", a page, and a confirm step before a message is queued. There is
+no language model yet, nothing is sent to LINE, and the KPI SQL and simulator are
+placeholders to be rewritten. What it should do is in [SPEC.md](SPEC.md), why it is
+built this way in [docs/adr](docs/adr), and how to work on it in
 [docs/development.md](docs/development.md).
 
 ## The sort center
@@ -41,18 +44,40 @@ purpose: not every bad day has a single cause.
 
 ## Run it
 
-Needs Docker and [uv](https://docs.astral.sh/uv/).
+Needs Docker and `make`. Python and every library stay inside containers.
 
 ```bash
-cp .env.example .env
-make data        # start PostgreSQL and load 28 days (about 2-3 minutes)
-make data-small  # or 7 days
-make kpi         # build the dbt models
-make app         # http://localhost:8000
-make check       # lint, types, tests
+make demo        # build, load 30 Nov - 13 Dec, build the KPI models, start the page
 ```
 
-Connect with `psql postgresql://postgres:postgres@localhost:5432/sortdesk`.
+Then open http://localhost:8000, press ถาม, and confirm or cancel the drafted message.
+The first run takes several minutes; each later run reloads the data.
+
+```bash
+make app         # start the page again on the data already loaded
+make data        # all 28 days
+make data-small  # 7 days (does not reach the 13 Dec scene)
+make kpi         # run after any data load: reloading drops the kpi schema
+make check       # lint, types, tests
+make down        # stop, keep the data
+```
+
+PostgreSQL is on localhost:5433: `psql postgresql://postgres:postgres@localhost:5433/sortdesk`.
+The passwords are for local development only; both ports listen on 127.0.0.1.
+
+## The path
+
+```
+simulator -> ref, ops -> dbt -> kpi -> LangGraph -> page
+                                          |
+                               interrupt: lead confirms -> app.outbox
+```
+
+| role | can |
+| --- | --- |
+| `agent_ro` | `select` on `kpi` only, 5 s per statement |
+| `outbox_writer` | `select` and `insert` on `app.outbox` only |
+| `eval_ro` | read everything, including the answer key |
 
 ## Tables
 
@@ -61,7 +86,9 @@ Connect with `psql postgresql://postgres:postgres@localhost:5432/sortdesk`.
 | `ref` | hubs, chutes, stations, staff, outbound routes |
 | `ops` | inbound trucks, parcels, every scan, outbound trucks, sorter state, attendance, labour plan, volume forecast |
 | `truth` | injected incidents and the parcels they made late (hidden from the agent) |
-| `mart` | dbt models (one placeholder so far) |
+| `kpi` | placeholder dbt models, the only thing the agent reads |
+| `app` | approved messages waiting to be sent |
+| `mart` | reserved for the full dbt models (to come) |
 
 A parcel's life is in `ops.scan_event`: `arrive`, `unload`, `induct`, `sort`,
 `load`, `depart`, plus `noread`, `missort` and `rework` when something goes wrong.
