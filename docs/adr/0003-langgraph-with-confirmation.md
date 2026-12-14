@@ -8,5 +8,5 @@ this; every tool that sends or changes something goes behind one.
 Rejected: a hand-written tool loop. Shorter at first, but pause-and-resume is the part
 most likely to break, and it would have to be built from scratch.
 
-Until the agent exists, `app/sortdesk_app/agent.py` answers from one SQL query with the
-same return shape, so the API and page don't change when it lands.
+The graph in `app/sortdesk_app/agent.py` has no language model yet: it answers from one
+SQL query and drafts a message from a fixed sentence. The pause before queueing is real.

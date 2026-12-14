@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>sortdesk</title>
+<title>sortdesk (ข้อมูลจำลอง)</title>
+<link rel="icon" href="data:,">
 <style>
   :root {
     --bg: #0f1214; --panel: #171b1e; --line: #2a3035; --text: #e6e8ea; --muted: #8b949c;
@@ -27,6 +28,14 @@
   th:first-child, td:first-child { text-align: left; }
   th { color: var(--muted); font-weight: 500; font-size: 13px; }
   td.warn { color: var(--warn); } td.bad { color: var(--bad); font-weight: 600; }
+  .badge { font-size: 12px; font-weight: 600; color: var(--bg); background: var(--warn);
+           border-radius: 4px; padding: 2px 8px; margin-left: 8px; white-space: nowrap; }
+  h2 { font-size: 14px; margin: 28px 0 8px; color: var(--muted); font-weight: 500; }
+  #approval { margin-top: 20px; background: var(--panel); border: 1px solid var(--warn);
+              border-radius: 8px; padding: 12px 14px; }
+  #approval p { margin: 0 0 10px; }
+  #approval button + button { margin-left: 8px; background: var(--panel); color: var(--text); border-color: var(--line); }
+  #outbox { margin: 0; padding-left: 18px; }
   footer { margin-top: 16px; color: var(--muted); font-size: 13px; }
   @media (max-width: 640px) { form { grid-template-columns: 1fr; } }
 </style>
@@ -34,7 +43,7 @@
 <body>
 <main>
   <header>
-    <h1>sortdesk</h1>
+    <h1>sortdesk<span class="badge">ข้อมูลจำลอง</span></h1>
     <span id="status">กำลังต่อฐานข้อมูล…</span>
   </header>
 
@@ -50,13 +59,61 @@
     <tbody></tbody>
   </table>
   <footer id="source"></footer>
+
+  <section id="approval" hidden>
+    <p><strong>ร่างข้อความถึงทีมคัดแยก</strong> (ยังไม่ส่ง รอคุณยืนยัน)</p>
+    <p id="draft"></p>
+    <button type="button" id="approve">ยืนยัน</button>
+    <button type="button" id="reject">ยกเลิก</button>
+  </section>
+  <p id="decision" role="status"></p>
+
+  <h2>ข้อความที่ยืนยันแล้ว (เก็บในคิว ยังไม่ได้ต่อ LINE)</h2>
+  <ul id="outbox"></ul>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
 const fmt = new Intl.NumberFormat("th-TH");
 const hhmm = (iso) => new Date(iso).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" });
 
+let threadId = null;
+
+async function loadOutbox() {
+  const r = await fetch("/api/outbox");
+  if (!r.ok) return;
+  const rows = await r.json();
+  $("outbox").replaceChildren(...rows.map((m) => {
+    const li = document.createElement("li");
+    li.textContent = m.message;
+    return li;
+  }));
+}
+
+async function decide(approve) {
+  $("approve").disabled = $("reject").disabled = true;
+  try {
+    const r = await fetch(`/api/approvals/${threadId}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ approve }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail);
+    $("decision").textContent = approve ? "ยืนยันแล้ว เก็บเข้าคิว" : "ยกเลิกแล้ว ไม่มีอะไรถูกส่ง";
+    await loadOutbox();
+  } catch (e) {
+    $("decision").textContent = `ทำรายการไม่สำเร็จ: ${e.message}`;
+  } finally {
+    $("approval").hidden = true;
+    $("approve").disabled = $("reject").disabled = false;
+  }
+}
+
+$("approve").addEventListener("click", () => decide(true));
+$("reject").addEventListener("click", () => decide(false));
+
 async function init() {
+  loadOutbox();
   try {
     const r = await fetch("/api/health");
     if (!r.ok) throw new Error((await r.json()).detail);
@@ -75,6 +132,8 @@ async function init() {
 $("ask").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   $("go").disabled = true;
+  $("approval").hidden = true;
+  $("decision").textContent = "";
   try {
     const r = await fetch("/api/ask", {
       method: "POST",
@@ -84,6 +143,9 @@ $("ask").addEventListener("submit", async (ev) => {
     const a = await r.json();
     if (!r.ok) throw new Error(typeof a.detail === "string" ? a.detail : "คำขอไม่ถูกต้อง");
     $("answer").textContent = a.text;
+    threadId = a.thread_id;
+    $("draft").textContent = a.draft ?? "";
+    $("approval").hidden = !a.draft;
     const body = $("trips").querySelector("tbody");
     body.replaceChildren(...a.trips.map((t) => {
       const tr = document.createElement("tr");
@@ -101,6 +163,8 @@ $("ask").addEventListener("submit", async (ev) => {
     $("trips").hidden = a.trips.length === 0;
     $("source").textContent = `ตัวเลขจาก ${a.source}` + (a.model ? ` · ${a.model}` : " · ยังไม่ได้ต่อโมเดล ตอบจาก SQL ชุดเดียว");
   } catch (e) {
+    $("trips").hidden = true;
+    $("source").textContent = "";
     $("answer").textContent = `ถามไม่สำเร็จ: ${e.message}`;
   } finally {
     $("go").disabled = false;

@@ -1,27 +1,41 @@
-DSN ?= postgresql://postgres:postgres@localhost:5432/sortdesk
+# Everything runs in containers; the host only needs Docker.
+RUN = docker compose run --rm dev
+DEMO_DAYS ?= 14
 
-.PHONY: db data data-small kpi app lint test check
+.PHONY: build db data data-small data-demo kpi app demo down lint test check
 
-db:            ## start PostgreSQL
+build:         ## the image with all Python dependencies
+	docker compose build dev
+
+db:            ## start PostgreSQL (localhost:5433)
 	docker compose up -d --wait db
 
-data: db       ## simulate 28 days (~3M parcels, ~18M scans) and load them
-	PYTHONPATH=sim uv run python -m sortdesk_sim --days 28 --dsn $(DSN)
+data: db       ## simulate 28 days and load them
+	$(RUN) python -m sortdesk_sim --days 28
 
-data-small: db ## 7 days, for a quick look
-	PYTHONPATH=sim uv run python -m sortdesk_sim --days 7 --dsn $(DSN)
+data-small: db ## 7 days, for a quick look (does not reach 13 Dec)
+	$(RUN) python -m sortdesk_sim --days 7
 
-kpi:           ## build and test the dbt models in the mart schema
-	cd dbt && uv run --group dbt dbt build --profiles-dir .
+data-demo: db  ## up to the demo scene on 13 Dec
+	$(RUN) python -m sortdesk_sim --days $(DEMO_DAYS)
 
-app:           ## the API and page on http://localhost:8000
-	PYTHONPATH=app uv run uvicorn sortdesk_app.api:app --reload
+kpi: db        ## build and test the dbt models in the kpi schema
+	docker compose run --rm --workdir /work/dbt dev dbt build --profiles-dir .
+
+app: db        ## the API and page on http://localhost:8000
+	docker compose up app
+
+demo: build data-demo kpi  ## everything from nothing, then leave the page running
+	docker compose up -d app
+	@echo "sortdesk (simulated data): http://localhost:8000"
+
+down:          ## stop the containers, keep the data
+	docker compose --profile tools down
 
 lint:
-	uv run ruff check .
-	uv run mypy app
+	$(RUN) sh -c "ruff check . && mypy app"
 
 test:
-	uv run pytest -q
+	$(RUN) pytest -q
 
 check: lint test

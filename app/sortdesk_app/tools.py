@@ -1,11 +1,12 @@
 """Questions the agent can ask the database. Each one reads only data up to `as_of`."""
 
 from datetime import datetime
-from typing import Any, TypedDict
+from typing import Any
 
 import psycopg
+from typing_extensions import TypedDict
 
-SOURCE = "mart.parcel_progress, ops.outbound_trip, ref.dest_hub"
+SOURCE = "kpi.parcel_progress, kpi.truck"
 
 
 class TripRisk(TypedDict):
@@ -19,11 +20,12 @@ class TripRisk(TypedDict):
     sorted: int
 
 
+# TODO(Narinthon): PLACEHOLDER KPI SQL, to be rewritten together with the dbt models.
 TRIPS_AT_RISK_SQL = """
 select
     t.trip_id,
-    h.name_en as hub_en,
-    h.name_th as hub_th,
+    t.hub_en,
+    t.hub_th,
     t.cutoff,
     count(pp.parcel_id)::int as promised,
     count(pp.parcel_id) filter (where pp.arrived_at > %(as_of)s)::int as not_arrived,
@@ -31,12 +33,11 @@ select
         where pp.arrived_at <= %(as_of)s and (pp.sorted_at is null or pp.sorted_at > %(as_of)s)
     )::int as waiting_sort,
     count(pp.parcel_id) filter (where pp.sorted_at <= %(as_of)s)::int as sorted
-from ops.outbound_trip t
-join ref.dest_hub h on h.hub_id = t.dest_hub_id
-left join mart.parcel_progress pp on pp.promised_trip_id = t.trip_id
+from kpi.truck t
+left join kpi.parcel_progress pp on pp.promised_trip_id = t.trip_id
 where t.cutoff > %(as_of)s
   and t.cutoff <= %(as_of)s + make_interval(hours => %(hours)s)
-group by t.trip_id, h.name_en, h.name_th, t.cutoff
+group by t.trip_id, t.hub_en, t.hub_th, t.cutoff
 order by waiting_sort desc, t.cutoff
 limit %(limit)s
 """
@@ -59,6 +60,6 @@ def trips_at_risk(conn: psycopg.Connection[Any], as_of: datetime, hours: int = 3
 def data_range(conn: psycopg.Connection[Any]) -> tuple[datetime, datetime]:
     """First and last truck cut-off in the data."""
     with conn.cursor() as cur:
-        cur.execute("select min(cutoff) as first, max(cutoff) as last from ops.outbound_trip")
+        cur.execute("select min(cutoff) as first, max(cutoff) as last from kpi.truck")
         row: Any = cur.fetchone()
         return row["first"], row["last"]

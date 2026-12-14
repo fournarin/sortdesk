@@ -52,13 +52,24 @@ def _copy(cur, table: str, df: pd.DataFrame, chunk: int = 2_000_000):
                 cp.write(data)
 
 
+def _copy_events(cur, t0, ev: dict, chunk: int = 500_000):
+    """Scan events are by far the largest table, so build and send them a slice at a time."""
+    names = np.array([EV_NAMES[i] for i in range(len(EV_NAMES))])
+    for i in range(0, len(ev["ts"]), chunk):
+        part = {k: v[i:i + chunk] for k, v in ev.items()}
+        _copy(cur, "ops.scan_event", pd.DataFrame(dict(
+            parcel_id=part["parcel"] + 1, ts=_ts(t0, part["ts"]), event=names[part["event"]],
+            station_id=_nullable(part["station"]), chute_id=_nullable(part["chute"]),
+            staff_id=_nullable(part["staff"]), trip_id=_nullable(part["trip"]))))
+
+
 def write(res: SimResult, dsn: str, schema_sql: list[str], log=print) -> None:
     sc, ref, tb = res.scenario, res.ref, res.tables
     t0 = sc.t0
     minute = lambda m: _ts(t0, np.asarray(m, dtype=np.int64) * 60)
 
     with psycopg.connect(dsn, autocommit=False) as conn, conn.cursor() as cur:
-        cur.execute("drop schema if exists ref, ops, truth, mart cascade")
+        cur.execute("drop schema if exists ref, ops, truth, mart, kpi cascade")
         for sql in schema_sql:
             cur.execute(sql)
 
@@ -104,14 +115,7 @@ def write(res: SimResult, dsn: str, schema_sql: list[str], log=print) -> None:
                     (t0 + timedelta(days=sc.days + 1),))
 
         log(f"scan events ({len(tb['events']['ts']):,})")
-        ev = tb["events"]
-        df = pd.DataFrame(dict(
-            parcel_id=ev["parcel"] + 1, ts=_ts(t0, ev["ts"]),
-            event=np.array([EV_NAMES[i] for i in range(len(EV_NAMES))])[ev["event"]],
-            station_id=_nullable(ev["station"]), chute_id=_nullable(ev["chute"]),
-            staff_id=_nullable(ev["staff"]), trip_id=_nullable(ev["trip"])))
-        _copy(cur, "ops.scan_event", df)
-        del df
+        _copy_events(cur, t0, tb["events"])
 
         log("sorter, staffing, forecast")
         _copy(cur, "ops.sorter_state", pd.DataFrame(dict(

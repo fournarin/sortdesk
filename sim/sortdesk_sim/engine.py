@@ -7,6 +7,10 @@ capacity that changes minute by minute with staffing and sorter state:
                                     \\-> manual sort (large parcels, no-reads, mis-sorts)
 
 The model is a deterministic function of the scenario and its seed.
+
+TODO(Narinthon): PLACEHOLDER. This is a stand-in so the rest of the project has
+data to work with. I want to write the simulator logic myself; rewrite it here and
+keep tests/test_sim.py passing.
 """
 
 from __future__ import annotations

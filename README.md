@@ -5,11 +5,15 @@ A desk for the shift lead of a parcel sort center: live KPIs, an agent you can a
 move people. Everything runs on simulated data, because no real sort-center data is
 public.
 
-**Status:** work in progress. The simulator, database and KPI models are done, and a
-thin path runs end to end: an API that answers "which truck is still waiting on the
-most parcels" from SQL, and one page. The LLM agent, evals and the proper screens come
-next. What it should do is in [SPEC.md](SPEC.md), why it is built this way in
-[docs/adr](docs/adr), and how to work on it in [docs/development.md](docs/development.md).
+**All data here is simulated.** No real company's parcels, staff or systems.
+
+**Status:** work in progress. A thin path runs end to end: simulator, placeholder dbt
+models in the `kpi` schema, a LangGraph graph that answers "which truck still has the
+most parcels waiting", a page, and a confirm step before a message is queued. There is
+no language model yet, nothing is sent to LINE, and the KPI SQL and simulator are
+placeholders to be rewritten. What it should do is in [SPEC.md](SPEC.md), why it is
+built this way in [docs/adr](docs/adr), and how to work on it in
+[docs/development.md](docs/development.md).
 
 ## The sort center
 
@@ -40,18 +44,40 @@ purpose: not every bad day has a single cause.
 
 ## Run it
 
-Needs Docker and [uv](https://docs.astral.sh/uv/).
+Needs Docker and `make`. Python and every library stay inside containers.
 
 ```bash
-cp .env.example .env
-make data        # start PostgreSQL and load 28 days (about 2-3 minutes)
-make data-small  # or 7 days
-make kpi         # build the dbt models and run their tests
-make app         # http://localhost:8000
-make check       # lint, types, tests
+make demo        # build, load 30 Nov - 13 Dec, build the KPI models, start the page
 ```
 
-Connect with `psql postgresql://postgres:postgres@localhost:5432/sortdesk`.
+Then open http://localhost:8000, press ถาม, and confirm or cancel the drafted message.
+The first run takes several minutes; each later run reloads the data.
+
+```bash
+make app         # start the page again on the data already loaded
+make data        # all 28 days
+make data-small  # 7 days (does not reach the 13 Dec scene)
+make kpi         # run after any data load: reloading drops the kpi schema
+make check       # lint, types, tests
+make down        # stop, keep the data
+```
+
+PostgreSQL is on localhost:5433: `psql postgresql://postgres:postgres@localhost:5433/sortdesk`.
+The passwords are for local development only; both ports listen on 127.0.0.1.
+
+## The path
+
+```
+simulator -> ref, ops -> dbt -> kpi -> LangGraph -> page
+                                          |
+                               interrupt: lead confirms -> app.outbox
+```
+
+| role | can |
+| --- | --- |
+| `agent_ro` | `select` on `kpi` only, 5 s per statement |
+| `outbox_writer` | `select` and `insert` on `app.outbox` only |
+| `eval_ro` | read everything, including the answer key |
 
 ## Tables
 
@@ -60,8 +86,10 @@ Connect with `psql postgresql://postgres:postgres@localhost:5432/sortdesk`.
 | `ref` | hubs, chutes, stations, staff, outbound routes |
 | `ops` | inbound trucks, parcels, every scan, outbound trucks, sorter state, attendance, labour plan, volume forecast |
 | `truth` | injected incidents and the parcels they made late (hidden from the agent) |
-| `staging` | dbt views that clean up `ref` and `ops` (not visible to the agent) |
-| `mart` | dbt tables the agent and the screens read |
+| `kpi` | placeholder dbt models, the only thing the agent reads |
+| `app` | approved messages waiting to be sent |
+| `staging` | dbt views that clean up `ref` and `ops` |
+| `mart` | dbt KPI tables after the fact (final truck status), for reports and evals; the agent can't read them |
 
 A parcel's life is in `ops.scan_event`: `arrive`, `unload`, `induct`, `sort`,
 `load`, `depart`, plus `noread`, `missort` and `rework` when something goes wrong.
@@ -69,9 +97,11 @@ A parcel is late when it leaves on a later truck than `ops.parcel.promised_trip_
 the first truck whose cut-off is at least 2.5 hours after the inbound truck was
 planned to arrive.
 
-## KPI models
+## KPI models in `mart`
 
-Built with dbt in [`dbt/`](dbt). Each table has one row per thing in the second column.
+Each table has one row per thing in the second column. They use each truck's final
+status, so they say what happened, not what was known at a given time. "As of" tables
+for the agent go in `kpi`.
 
 | model | one row per | used for |
 | --- | --- | --- |
@@ -80,8 +110,3 @@ Built with dbt in [`dbt/`](dbt). Each table has one row per thing in the second 
 | `fct_hourly_flow` | hour | parcels in and through each stage, backlog, sorter down minutes |
 | `fct_shift_staffing` | shift and role | heads planned vs heads who showed up, overtime |
 | `fct_daily_kpi` | day | on-time rate, dwell p50/p90, missort and no-read rates, forecast error |
-| `parcel_progress` | parcel | the app's first tool (trucks at risk as of a time) |
-
-`dbt build` runs the tests with the models, including checks that no parcel reaches a
-stage before the previous one and that daily totals add up. `sla_status` uses each
-truck's final status, so it says what happened, not what was known at a given time.
