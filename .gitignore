@@ -11,3 +11,10 @@ dbt/dbt_packages/
 dbt/logs/
 logs/
 dbt/.user.yml
+
+# Local editor and assistant config
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+AGENTS.md
+.cursor/
