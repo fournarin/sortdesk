@@ -1,0 +1,12 @@
+name: sortdesk
+version: "0.1.0"
+profile: sortdesk
+model-paths: ["models"]
+clean-targets: ["target", "dbt_packages"]
+
+models:
+  sortdesk:
+    +materialized: table
+
+flags:
+  send_anonymous_usage_stats: false

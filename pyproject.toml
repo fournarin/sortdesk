@@ -3,14 +3,34 @@ name = "sortdesk"
 version = "0.1.0"
 description = "A shift-lead desk for a simulated parcel sort center"
 requires-python = ">=3.11"
-dependencies = ["numpy>=2.0", "pandas>=2.2", "psycopg[binary]>=3.2"]
+dependencies = [
+    "fastapi>=0.168.1",
+    "numpy>=2.0",
+    "pandas>=2.2",
+    "psycopg[binary]>=3.2",
+    "uvicorn[standard]>=0.57.0",
+]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dbt = [
+    "dbt-postgres>=1.11.0",
+]
+dev = [
+    "httpx2>=2.18.1",
+    "mypy>=2.4.1",
+    "pytest>=8",
+    "ruff>=0.17.7",
+]
 
 [tool.pytest.ini_options]
-pythonpath = ["sim"]
+pythonpath = ["sim", "app"]
 testpaths = ["tests"]
+markers = ["db: needs PostgreSQL with data loaded (make data-small and make kpi)"]
 
 [tool.ruff]
 line-length = 120
+extend-exclude = ["dbt/target", "dbt/dbt_packages"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+ignore = ["E731"]

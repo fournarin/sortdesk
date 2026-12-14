@@ -1,0 +1,12 @@
+version: 2
+
+models:
+  - name: parcel_progress
+    description: Placeholder. One row per parcel with its promised truck, last sort time and the truck it left on.
+    columns:
+      - name: parcel_id
+        data_tests: [not_null, unique]
+      - name: dest_hub_id
+        data_tests: [not_null]
+      - name: arrived_at
+        data_tests: [not_null]

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from datetime import timedelta
 
 import numpy as np
 
@@ -27,7 +28,6 @@ from .reference import (
     build_reference,
 )
 from .scenario import CAMPAIGN_FACTOR, HOURLY_ARRIVAL, WEEKDAY_FACTOR, Scenario
-from datetime import timedelta
 
 SORTER_PPH = 13_000
 SORTER_EFFICIENCY = 0.85
@@ -377,7 +377,9 @@ def simulate(sc: Scenario | None = None) -> SimResult:
 
     # ---------------------------------------------------------------- outbound trips
     out_trips = []  # dict rows
-    cancel = {(inc["day_idx"], inc["hub_idx"]): inc["incident_id"] for inc in incidents if inc["type"] == "trip_cancelled"}
+    cancel = {
+        (inc["day_idx"], inc["hub_idx"]): inc["incident_id"] for inc in incidents if inc["type"] == "trip_cancelled"
+    }
     hub_trips = {h: [] for h in range(len(ref.hubs))}
     for r in ref.routes:
         h = r["hub_id"] - 1
@@ -419,8 +421,9 @@ def simulate(sc: Scenario | None = None) -> SimResult:
             delay += int(rng.integers(10, 31))
         tr["actual_depart_min"] = None if tr["cancelled"] else tr["planned_depart_min"] + delay
 
-    trip_by_id = {tr["trip_id"]: tr for tr in out_trips}
-    dep_actual = np.array([-1] + [tr["actual_depart_min"] if tr["actual_depart_min"] is not None else -1 for tr in out_trips])
+    dep_actual = np.array(
+        [-1] + [tr["actual_depart_min"] if tr["actual_depart_min"] is not None else -1 for tr in out_trips]
+    )
     dep_planned = np.array([-1] + [tr["planned_depart_min"] for tr in out_trips])
     has_out = p_out > 0
     depart_s = np.where(has_out, dep_actual[np.maximum(p_out, 0)] * 60 + rng.integers(0, 60, size=N), -1)

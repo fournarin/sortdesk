@@ -1,10 +1,42 @@
 name: ci
 on: [push, pull_request]
+
 jobs:
-  test:
+  lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: uv sync
-      - run: uv run pytest -q
+      - run: uv run ruff check .
+      - run: uv run mypy app
+
+  test:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:17
+        env:
+          POSTGRES_DB: sortdesk
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sortdesk"
+          --health-interval 2s
+          --health-retries 30
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: sortdesk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --group dbt
+      - name: Load a small week of data
+        run: PYTHONPATH=sim uv run python -m sortdesk_sim --days 7 --base-daily 30000 --dsn postgresql://postgres:postgres@localhost:5432/sortdesk
+      - name: Build and test the KPI models
+        run: cd dbt && uv run --group dbt dbt build --profiles-dir .
+      - name: Tests, including the ones that need the database
+        run: uv run pytest -q

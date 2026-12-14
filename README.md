@@ -5,8 +5,11 @@ A desk for the shift lead of a parcel sort center: live KPIs, an agent you can a
 move people. Everything runs on simulated data, because no real sort-center data is
 public.
 
-**Status:** work in progress. The simulator and database are done. The dbt models,
-agent, evals and screens come next.
+**Status:** work in progress. The simulator and database are done, and a thin path
+runs end to end: one placeholder dbt model, an API that answers "which truck is still
+waiting on the most parcels" from SQL, and one page. The real KPI models, the LLM agent,
+evals and the proper screens come next. What it should do is in [SPEC.md](SPEC.md),
+why it is built this way in [docs/adr](docs/adr).
 
 ## The sort center
 
@@ -40,9 +43,12 @@ purpose: not every bad day has a single cause.
 Needs Docker and [uv](https://docs.astral.sh/uv/).
 
 ```bash
+cp .env.example .env
 make data        # start PostgreSQL and load 28 days (about 2-3 minutes)
 make data-small  # or 7 days
-make test
+make kpi         # build the dbt models
+make app         # http://localhost:8000
+make check       # lint, types, tests
 ```
 
 Connect with `psql postgresql://postgres:postgres@localhost:5432/sortdesk`.
@@ -54,7 +60,7 @@ Connect with `psql postgresql://postgres:postgres@localhost:5432/sortdesk`.
 | `ref` | hubs, chutes, stations, staff, outbound routes |
 | `ops` | inbound trucks, parcels, every scan, outbound trucks, sorter state, attendance, labour plan, volume forecast |
 | `truth` | injected incidents and the parcels they made late (hidden from the agent) |
-| `mart` | dbt models (to come) |
+| `mart` | dbt models (one placeholder so far) |
 
 A parcel's life is in `ops.scan_event`: `arrive`, `unload`, `induct`, `sort`,
 `load`, `depart`, plus `noread`, `missort` and `rework` when something goes wrong.
