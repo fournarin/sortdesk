@@ -5,8 +5,11 @@ A desk for the shift lead of a parcel sort center: live KPIs, an agent you can a
 move people. Everything runs on simulated data, because no real sort-center data is
 public.
 
-**Status:** work in progress. The simulator, database and dbt models are done. The
-agent, evals and screens come next.
+**Status:** work in progress. The simulator, database and KPI models are done, and a
+thin path runs end to end: an API that answers "which truck is still waiting on the
+most parcels" from SQL, and one page. The LLM agent, evals and the proper screens come
+next. What it should do is in [SPEC.md](SPEC.md),
+why it is built this way in [docs/adr](docs/adr).
 
 ## The sort center
 
@@ -40,10 +43,12 @@ purpose: not every bad day has a single cause.
 Needs Docker and [uv](https://docs.astral.sh/uv/).
 
 ```bash
+cp .env.example .env
 make data        # start PostgreSQL and load 28 days (about 2-3 minutes)
 make data-small  # or 7 days
-make kpi         # build the dbt models and run their tests (about 40 seconds)
-make test
+make kpi         # build the dbt models and run their tests
+make app         # http://localhost:8000
+make check       # lint, types, tests
 ```
 
 Connect with `psql postgresql://postgres:postgres@localhost:5432/sortdesk`.
@@ -66,8 +71,7 @@ planned to arrive.
 
 ## KPI models
 
-Built with dbt in [`transform/`](transform). Each table has one row per thing named
-in its first column.
+Built with dbt in [`dbt/`](dbt). Each table has one row per thing in the second column.
 
 | model | one row per | used for |
 | --- | --- | --- |
@@ -76,7 +80,8 @@ in its first column.
 | `fct_hourly_flow` | hour | parcels in and through each stage, backlog, sorter down minutes |
 | `fct_shift_staffing` | shift and role | heads planned vs heads who showed up, overtime |
 | `fct_daily_kpi` | day | on-time rate, dwell p50/p90, missort and no-read rates, forecast error |
+| `parcel_progress` | parcel | the app's first tool (trucks at risk as of a time) |
 
-`dbt build` runs 26 tests along with the models, including checks that no parcel
-reaches a stage before the previous one and that daily totals add up. CI runs the
-same build on a 7-day simulation.
+`dbt build` runs the tests with the models, including checks that no parcel reaches a
+stage before the previous one and that daily totals add up. `sla_status` uses each
+truck's final status, so it says what happened, not what was known at a given time.

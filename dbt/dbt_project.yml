@@ -1,7 +1,6 @@
 name: sortdesk
-version: "1.0.0"
+version: "0.1.0"
 profile: sortdesk
-
 model-paths: ["models"]
 test-paths: ["tests"]
 macro-paths: ["macros"]
@@ -9,12 +8,14 @@ clean-targets: ["target", "dbt_packages"]
 
 models:
   sortdesk:
+    +materialized: table
     staging:
       +schema: staging
       +materialized: view
     intermediate:
       +schema: staging
-      +materialized: table
     marts:
       +schema: mart
-      +materialized: table
+
+flags:
+  send_anonymous_usage_stats: false

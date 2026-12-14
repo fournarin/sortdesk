@@ -1,4 +1,4 @@
-# Local development only. The password is the one in docker-compose.yml.
+# Reads the same settings as the rest of the project. Defaults match docker-compose.yml.
 sortdesk:
   target: dev
   outputs:
@@ -6,8 +6,8 @@ sortdesk:
       type: postgres
       host: "{{ env_var('PGHOST', 'localhost') }}"
       port: "{{ env_var('PGPORT', '5432') | int }}"
-      user: postgres
-      password: postgres
+      user: "{{ env_var('PGUSER', 'postgres') }}"
+      password: "{{ env_var('PGPASSWORD', 'postgres') }}"
       dbname: "{{ env_var('PGDATABASE', 'sortdesk') }}"
       schema: mart
       threads: 4

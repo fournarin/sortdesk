@@ -1,6 +1,5 @@
 import numpy as np
 import pytest
-
 from sortdesk_sim.engine import EV, simulate
 from sortdesk_sim.scenario import Scenario, default_incidents
 

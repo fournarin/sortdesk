@@ -6,6 +6,8 @@ models:
       One row per parcel, from arrival to departure. sla_status says whether it
       left on the truck it was promised (on_time), on a later one or not at all
       (missed), or whether its truck leaves after the data ends (not_due).
+      sla_status uses the final trip status, so it describes what happened, not
+      what a shift lead knew at a given time. Use timestamps for "as of" questions.
     columns:
       - name: parcel_id
         data_tests: [unique, not_null]

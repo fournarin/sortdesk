@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sortdesk</title>
+<style>
+  :root {
+    --bg: #0f1214; --panel: #171b1e; --line: #2a3035; --text: #e6e8ea; --muted: #8b949c;
+    --warn: #f0b429; --bad: #ef5350; --ok: #4caf7a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 "IBM Plex Sans Thai", "Noto Sans Thai", system-ui, sans-serif; }
+  main { max-width: 880px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 20px; }
+  h1 { font-size: 18px; margin: 0; letter-spacing: .02em; }
+  #status { color: var(--muted); font-size: 13px; }
+  form { display: grid; grid-template-columns: 1fr 220px auto; gap: 8px; }
+  input, button { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line);
+                  border-radius: 6px; padding: 8px 10px; }
+  button { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  #answer { margin: 20px 0 12px; font-size: 17px; min-height: 1.5em; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 500; font-size: 13px; }
+  td.warn { color: var(--warn); } td.bad { color: var(--bad); font-weight: 600; }
+  footer { margin-top: 16px; color: var(--muted); font-size: 13px; }
+  @media (max-width: 640px) { form { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>sortdesk</h1>
+    <span id="status">กำลังต่อฐานข้อมูล…</span>
+  </header>
+
+  <form id="ask">
+    <input id="question" value="รถเที่ยวไหนเสี่ยงออกไม่ทันรอบ" aria-label="คำถาม" required>
+    <input id="as_of" type="datetime-local" aria-label="เวลาที่ถาม" required>
+    <button id="go" type="submit">ถาม</button>
+  </form>
+
+  <p id="answer"></p>
+  <table hidden id="trips">
+    <thead><tr><th>ปลายทาง</th><th>ตัดรอบ</th><th>ต้องขึ้นรถ</th><th>รอคัด</th><th>ยังไม่ถึง</th><th>คัดแล้ว</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <footer id="source"></footer>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = new Intl.NumberFormat("th-TH");
+const hhmm = (iso) => new Date(iso).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" });
+
+async function init() {
+  try {
+    const r = await fetch("/api/health");
+    if (!r.ok) throw new Error((await r.json()).detail);
+    const h = await r.json();
+    const first = new Date(h.first_cutoff), last = new Date(h.last_cutoff);
+    const demo = new Date("2026-12-13T20:40:00+07:00");
+    const pick = demo >= first && demo <= last ? demo : new Date(last.getTime() - 86400000);
+    const day = pick.toLocaleDateString("sv-SE", { timeZone: "Asia/Bangkok" });
+    $("as_of").value = `${day}T20:40`;
+    $("status").textContent = `ข้อมูล ${first.toLocaleDateString("th-TH")} ถึง ${last.toLocaleDateString("th-TH")}`;
+  } catch (e) {
+    $("status").textContent = `ต่อฐานข้อมูลไม่ได้: ${e.message}`;
+  }
+}
+
+$("ask").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  $("go").disabled = true;
+  try {
+    const r = await fetch("/api/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: $("question").value, as_of: $("as_of").value }),
+    });
+    const a = await r.json();
+    if (!r.ok) throw new Error(typeof a.detail === "string" ? a.detail : "คำขอไม่ถูกต้อง");
+    $("answer").textContent = a.text;
+    const body = $("trips").querySelector("tbody");
+    body.replaceChildren(...a.trips.map((t) => {
+      const tr = document.createElement("tr");
+      const share = t.promised ? t.waiting_sort / t.promised : 0;
+      const cells = [t.hub_th, hhmm(t.cutoff), fmt.format(t.promised), fmt.format(t.waiting_sort),
+                     fmt.format(t.not_arrived), fmt.format(t.sorted)];
+      cells.forEach((v, i) => {
+        const td = document.createElement("td");
+        td.textContent = v;
+        if (i === 3) td.className = share > 0.5 ? "bad" : share > 0.2 ? "warn" : "";
+        tr.append(td);
+      });
+      return tr;
+    }));
+    $("trips").hidden = a.trips.length === 0;
+    $("source").textContent = `ตัวเลขจาก ${a.source}` + (a.model ? ` · ${a.model}` : " · ยังไม่ได้ต่อโมเดล ตอบจาก SQL ชุดเดียว");
+  } catch (e) {
+    $("answer").textContent = `ถามไม่สำเร็จ: ${e.message}`;
+  } finally {
+    $("go").disabled = false;
+  }
+});
+
+init();
+</script>
+</body>
+</html>
