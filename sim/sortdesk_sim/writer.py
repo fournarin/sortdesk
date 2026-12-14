@@ -58,7 +58,7 @@ def write(res: SimResult, dsn: str, schema_sql: list[str], log=print) -> None:
     minute = lambda m: _ts(t0, np.asarray(m, dtype=np.int64) * 60)
 
     with psycopg.connect(dsn, autocommit=False) as conn, conn.cursor() as cur:
-        cur.execute("drop schema if exists ref, ops, truth, mart cascade")
+        cur.execute("drop schema if exists ref, ops, truth, mart, kpi cascade")
         for sql in schema_sql:
             cur.execute(sql)
 

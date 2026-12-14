@@ -10,3 +10,10 @@ models:
         data_tests: [not_null]
       - name: arrived_at
         data_tests: [not_null]
+  - name: truck
+    description: Placeholder. One row per outbound truck with its destination and cut-off time.
+    columns:
+      - name: trip_id
+        data_tests: [not_null, unique]
+      - name: cutoff
+        data_tests: [not_null]

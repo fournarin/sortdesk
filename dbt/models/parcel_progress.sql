@@ -1,5 +1,6 @@
--- Placeholder KPI model so the whole path runs end to end.
--- The real KPI models are Narinthon's to write; replace this when they exist.
+-- TODO(Narinthon): PLACEHOLDER KPI SQL, just enough for the whole path to run.
+-- The real KPI models are mine to write. Known gap: a parcel that already missed
+-- an earlier truck is not counted against the truck it rolls over to.
 --
 -- One row per parcel: which truck it was promised, when it reached the hub, when
 -- it was last sorted into its chute, and which truck it actually left on. "Last"

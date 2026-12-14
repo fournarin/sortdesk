@@ -1,7 +1,9 @@
 -- sortdesk: one simulated parcel sort center.
 -- ref   = reference data, ops = what happened on the floor,
 -- truth = injected incidents (answer key, hidden from the agent),
--- mart  = models built by dbt.
+-- mart  = reserved for the full dbt models,
+-- kpi   = dbt models the agent is allowed to read,
+-- app   = what the app itself writes (approved outgoing messages).
 
 do $$ begin
   execute format('alter database %I set timezone to %L', current_database(), 'Asia/Bangkok');
@@ -12,6 +14,8 @@ create schema if not exists ref;
 create schema if not exists ops;
 create schema if not exists truth;
 create schema if not exists mart;
+create schema if not exists kpi;
+create schema if not exists app;
 
 do $$ begin
   create type ops.scan_type as enum
@@ -138,4 +142,14 @@ create table if not exists truth.incident (
 create table if not exists truth.parcel_cause (
   parcel_id   bigint not null,
   incident_id int not null references truth.incident
+);
+
+-- Messages the shift lead approved. Nothing delivers them yet (sent_at stays null).
+create table if not exists app.outbox (
+  outbox_id   bigint generated always as identity primary key,
+  thread_id   text not null unique,   -- one approval pause can queue one message
+  channel     text not null,
+  message     text not null,
+  approved_at timestamptz not null default now(),
+  sent_at     timestamptz
 );

@@ -9,5 +9,5 @@ sortdesk:
       user: "{{ env_var('PGUSER', 'postgres') }}"
       password: "{{ env_var('PGPASSWORD', 'postgres') }}"
       dbname: "{{ env_var('PGDATABASE', 'sortdesk') }}"
-      schema: mart
+      schema: kpi
       threads: 4
