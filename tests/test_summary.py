@@ -238,6 +238,23 @@ def test_the_hourly_flow_matches_the_raw_scans_and_ends_at_the_shift_backlog(con
 
 
 @pytest.mark.db
+def test_the_shift_board_steps_every_five_minutes_and_ends_at_the_summary(conn):
+    start, end = summary.shift_period(MID_SHIFT)
+    board = tools.shift_board(conn, MID_SHIFT, start, end)
+    flow = board["flow"]
+    assert flow[0]["at"] == start and flow[-1]["at"] == MID_SHIFT
+    assert all(timedelta(0) < b["at"] - a["at"] <= timedelta(minutes=5) for a, b in zip(flow, flow[1:]))
+    assert (flow[0]["received"], flow[0]["sorted"], flow[0]["dispatched"]) == (0, 0, 0)
+    shift = summary.end_of_shift(conn, MID_SHIFT)
+    assert (flow[-1]["received"], flow[-1]["dispatched"]) == (shift["received"], shift["dispatched"])
+    # what waits only changes by what came in and what got sorted
+    for a, b in zip(flow, flow[1:]):
+        assert b["waiting"] - a["waiting"] == (b["received"] - a["received"]) - (b["sorted"] - a["sorted"])
+    assert set(board["planned_heads"]) >= {"unload", "induct", "manual_sort"}
+    assert all(start <= o["start"] <= o["end"] <= MID_SHIFT for o in board["outages"])
+
+
+@pytest.mark.db
 def test_the_overview_carries_what_the_page_shows_on_opening():
     got = TestClient(api.app).get("/api/overview", params={"as_of": "2026-12-01T20:40"}).json()
     assert got["simulated"] is True

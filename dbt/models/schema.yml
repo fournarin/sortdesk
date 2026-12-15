@@ -34,3 +34,10 @@ models:
     columns:
       - name: until_ts
         data_tests: [not_null]
+  - name: volume_plan
+    description: Placeholder. Parcels the plan expects to arrive in each hour.
+    columns:
+      - name: forecast_hour
+        data_tests: [not_null, unique]
+      - name: parcels
+        data_tests: [not_null]

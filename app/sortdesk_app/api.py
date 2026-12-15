@@ -189,6 +189,7 @@ class Overview(BaseModel):
     hourly: list[tools.HourPoint]
     first_departure: datetime | None
     heads: dict[str, int]
+    board: tools.Board
     simulated: bool
 
 
@@ -210,7 +211,7 @@ def _in_own_connection(fn: Any, *args: Any, **kwargs: Any) -> Any:
 @app.get("/api/overview")
 def overview(as_of: datetime) -> Overview:
     at = _local(as_of)
-    start, _ = summary.shift_period(at)
+    start, end = summary.shift_period(at)
     # the charts cover the chosen shift, from its first hour to `as_of`
     shift_hours = max(1, math.ceil((at - start) / timedelta(hours=1)))
     # each query reads the parcel table on its own; separate connections let them run side by side
@@ -220,6 +221,7 @@ def overview(as_of: datetime) -> Overview:
         "hourly": (tools.hourly_flow, at, shift_hours),
         "first": (tools.first_planned_departure, start),
         "heads": (tools.heads, at),
+        "board": (tools.shift_board, at, start, end),
     }
     try:
         with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
@@ -234,6 +236,7 @@ def overview(as_of: datetime) -> Overview:
         hourly=got["hourly"],
         first_departure=got["first"],
         heads=got["heads"],
+        board=got["board"],
         simulated=True,
     )
 

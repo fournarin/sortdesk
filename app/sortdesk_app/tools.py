@@ -1,6 +1,7 @@
 """Questions the agent can ask the database. Each one reads only data up to `as_of`."""
 
-from datetime import datetime
+import math
+from datetime import datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -211,3 +212,150 @@ def data_range(conn: psycopg.Connection[Any]) -> tuple[datetime, datetime]:
         cur.execute("select min(cutoff) as first, max(cutoff) as last from kpi.truck")
         row: Any = cur.fetchone()
         return row["first"], row["last"]
+
+
+# TODO(Narinthon): PLACEHOLDER KPI SQL, to be rewritten together with the dbt models.
+# The desk's shift board. A parcel counts as sorted once it is sorted for good: its first sort,
+# or after a mis-sort or no-read, the sort that followed. (trips_at_risk also undoes a first
+# sort only once the mis-sort is known; on a 5-minute line the difference is a handful of parcels.)
+BOARD_STEP_MIN = 5
+
+BOARD_EVENTS_SQL = """
+with p as (
+    select arrived_at,
+        case when exception_at is null then first_sorted_at
+             when sorted_at > exception_at then sorted_at end as sorted_at
+    from kpi.parcel_progress
+    where arrived_at <= %(as_of)s and arrived_at > %(start)s - interval '48 hours'
+), ev as (
+    select 'arrive' as kind, arrived_at as ts from p
+    union all
+    select 'sort', sorted_at from p where sorted_at <= %(as_of)s
+    union all
+    select 'depart', departed_at from kpi.parcel_progress
+    where departed_at > %(start)s and departed_at <= %(as_of)s
+)
+-- each event lands on the first step at or after it; anything up to the shift start is step 0
+select kind, greatest(0, ceil(extract(epoch from ts - %(start)s) / %(step)s))::int as step, count(*)::int as n
+from ev
+group by 1, 2
+"""
+
+BOARD_WAITING_SQL = """
+with p as (
+    select arrived_at, departed_at,
+        case when exception_at is null then first_sorted_at
+             when sorted_at > exception_at then sorted_at end as sorted_at
+    from kpi.parcel_progress
+    where arrived_at <= %(at)s and arrived_at > %(at)s - interval '48 hours'
+)
+select
+    count(*) filter (where sorted_at is null or sorted_at > %(at)s)::int as to_sort,
+    count(*) filter (where sorted_at <= %(at)s and (departed_at is null or departed_at > %(at)s))::int as to_load
+from p
+"""
+
+# the forecast is per hour; the hour `as_of` falls in counts for the part of it that has gone
+BOARD_PLAN_SQL = """
+select
+    (select coalesce(round(sum(parcels * extract(epoch from
+                least(%(as_of)s, forecast_hour + interval '1 hour') - greatest(%(start)s, forecast_hour)) / 3600)), 0)
+     from kpi.volume_plan
+     where forecast_hour < %(as_of)s and forecast_hour + interval '1 hour' > %(start)s)::int as forecast,
+    (select count(pp.parcel_id)
+     from kpi.truck t
+     join kpi.parcel_progress pp on pp.promised_trip_id = t.trip_id
+     where t.planned_departure > %(start)s and t.planned_departure <= %(as_of)s)::int as due_out
+"""
+
+BOARD_STAFF_SQL = "select role, planned_heads from kpi.planned_staff where until_ts = %(end)s"
+
+BOARD_OUTAGE_SQL = """
+select greatest(start_ts, %(start)s) as start, least(end_ts, %(as_of)s) as "end",
+       end_ts > %(as_of)s as ongoing, state
+from kpi.sorter_outage
+where start_ts < %(as_of)s and end_ts > %(start)s
+order by start_ts
+"""
+
+
+class FlowPoint(TypedDict):
+    at: datetime
+    received: int
+    sorted: int
+    dispatched: int
+    waiting: int
+
+
+class Outage(TypedDict):
+    start: datetime
+    end: datetime
+    ongoing: bool
+    state: str
+
+
+class Board(TypedDict):
+    flow: list[FlowPoint]
+    forecast: int
+    due_out: int
+    to_load: int
+    waiting_yesterday: int
+    planned_heads: dict[str, int]
+    outages: list[Outage]
+
+
+def shift_board(conn: psycopg.Connection[Any], as_of: datetime, start: datetime, end: datetime) -> Board:
+    """What the desk shows for the shift from `start` to `end`, up to `as_of` (timezone-aware).
+
+    `flow` is the shift every 5 minutes from `start`, the last point at `as_of` itself: parcels
+    received, sorted and dispatched since `start`, and parcels waiting to be sorted. `forecast` is
+    what the plan expected to arrive by `as_of`; `due_out` the parcels promised to trucks planned to
+    leave by then; `waiting_yesterday` the parcels waiting to be sorted 24 hours before `as_of`.
+    """
+    if as_of.tzinfo is None:
+        raise ValueError("as_of needs a time zone")
+    step = timedelta(minutes=BOARD_STEP_MIN)
+    steps = max(0, math.ceil((as_of - start) / step))
+    args = {"as_of": as_of, "start": start, "end": end, "step": step.total_seconds()}
+    count = {kind: [0] * (steps + 1) for kind in ("arrive", "sort", "depart")}
+    with conn.cursor() as cur:
+        cur.execute(BOARD_EVENTS_SQL, args)
+        for row in cur.fetchall():
+            count[row["kind"]][row["step"]] += row["n"]
+        # step 0 is everything up to the start: it sets the waiting line, not the shift's totals
+        first = {"arrive": count["arrive"][0], "sort": count["sort"][0]}
+        cur.execute(BOARD_WAITING_SQL, {"at": as_of})
+        now: Any = cur.fetchone()
+        cur.execute(BOARD_WAITING_SQL, {"at": as_of - timedelta(days=1)})
+        yesterday: Any = cur.fetchone()
+        cur.execute(BOARD_PLAN_SQL, args)
+        plan: Any = cur.fetchone()
+        cur.execute(BOARD_STAFF_SQL, args)
+        staff = {r["role"]: r["planned_heads"] for r in cur.fetchall()}
+        cur.execute(BOARD_OUTAGE_SQL, args)
+        outages: list[Any] = cur.fetchall()
+
+    flow: list[FlowPoint] = []
+    arrived = sorted_ = dispatched = 0
+    for k in range(steps + 1):
+        arrived += count["arrive"][k]
+        sorted_ += count["sort"][k]
+        dispatched += count["depart"][k]
+        flow.append(
+            {
+                "at": min(start + k * step, as_of) if k else start,
+                "received": arrived - first["arrive"],
+                "sorted": sorted_ - first["sort"],
+                "dispatched": dispatched,
+                "waiting": arrived - sorted_,
+            }
+        )
+    return {
+        "flow": flow,
+        "forecast": plan["forecast"],
+        "due_out": plan["due_out"],
+        "to_load": now["to_load"],
+        "waiting_yesterday": yesterday["to_sort"],
+        "planned_heads": staff,
+        "outages": outages,
+    }
