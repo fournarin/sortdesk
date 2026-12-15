@@ -1,91 +1,56 @@
 "use client"
 
-
-import { FloorMap } from "@/components/FloorMap"
-import { HourlyCards } from "@/components/HourlyCards"
-import { Kpi } from "@/components/Kpi"
-import { Outbox } from "@/components/Outbox"
-import { PageHeader } from "@/components/PageHeader"
-import { TrucksCard } from "@/components/TrucksCard"
-import { hhmm, num } from "@/lib/format"
+// The desk: the shift on one screen. Four figures against their targets, the sort line from above,
+// the shift's running totals, and the next trucks. On a wide screen it fills the window without
+// scrolling; on a phone the parts stack.
+import { DeskKpis } from "@/components/desk/DeskKpis"
+import { FloorPlan } from "@/components/desk/FloorPlan"
+import { FlowChart } from "@/components/desk/FlowChart"
+import { TruckList } from "@/components/desk/TruckList"
+import { Loading } from "@/components/Illustrations"
 import { useI18n } from "@/lib/i18n"
 import { useOverview } from "@/lib/use-overview"
-import { Loading } from "@/components/Illustrations"
+import { cx } from "@/lib/utils"
 
 export default function Desk() {
   const { t } = useI18n()
   const { data, error, loading } = useOverview()
 
-  const hourly = data?.hourly ?? []
-  const points = (pick: "received" | "dispatched" | "backlog") =>
-    hourly.map((h) => ({ label: hhmm(h.hour), value: h[pick] }))
-  const last = hourly.at(-1)
-  const before = hourly.at(-2)
-  const delta = last && before ? last.backlog - before.backlog : 0
-  const s = data?.summary
-  const first = data?.first_departure ? hhmm(data.first_departure) : null
-  const nothingLeft = s?.dispatched === 0 && first
-
-  const delta_text = delta ? `${delta > 0 ? "+" : "−"}${num(Math.abs(delta))}` : undefined
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader summary={s} trips={data?.trips} />
+    <div className={cx("flex flex-col gap-3 p-3 lg:min-h-full lg:px-5 lg:py-4", loading && data && "opacity-70 transition-opacity")}>
+      <h1 className="sr-only">{t("nav_desk")}</h1>
       {error && (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="rounded-lg border border-line bg-raise px-3 py-2 text-[13px] text-[var(--red)]">
           {t("failed", { why: error })}
         </p>
       )}
 
-      <section aria-label="KPI" id="cards" className={loading ? "opacity-60 transition" : "transition"}>
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-6 xl:grid-cols-4 xl:gap-x-0 xl:divide-x xl:divide-gray-200 xl:dark:divide-gray-800">
-          <Kpi id="in" label={t("k_in")} value={s?.received} info={t("k_in_note")} series={points("received")} />
-          <Kpi
-            id="out"
-            label={t("k_out")}
-            value={s?.dispatched}
-            info={nothingLeft ? `${t("k_out_note")}. ${t("none_left", { at: first })}` : t("k_out_note")}
-            series={hourly.some((h) => h.dispatched > 0) ? points("dispatched") : undefined}
-          />
-          <Kpi id="backlog" label={t("k_backlog")} value={s?.backlog} info={t("k_backlog_note")} delta={delta_text} series={points("backlog")} />
-          <Kpi
-            id="late"
-            label={t("k_late")}
-            value={s?.late_trucks.length}
-            info={nothingLeft ? `${t("k_late_note")}. ${t("none_late", { at: first })}` : t("k_late_note")}
-            extra={
-              s?.late_trucks.length ? (
-                <ul className="space-y-0.5">
-                  {s.late_trucks.slice(0, 3).map((l) => (
-                    <li key={l.trip_id} className="flex justify-between gap-2">
-                      <span className="text-gray-900 dark:text-gray-50">{l.destination}</span>
-                      <span className="num">{t("minutes_short", { n: l.late_minutes })}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : null
-            }
-          />
-        </dl>
-      </section>
+      <DeskKpis data={data} />
 
-      {data && <FloorMap queues={data.summary.queues} heads={data.heads} />}
+      {data ? (
+        <>
+          <section aria-labelledby="plan-title" className="rounded-xl border border-line bg-raise p-4">
+            <header className="mb-2 flex flex-wrap items-baseline gap-x-2">
+              <h2 id="plan-title" className="text-sm font-medium text-ink">
+                {t("plan_title")}
+              </h2>
+              <span className="text-[13px] text-faint">{t("plan_sub")}</span>
+            </header>
+            <FloorPlan data={data} />
+          </section>
 
-      {data ? <TrucksCard trips={data.trips} asOf={data.as_of} /> : <Placeholder />}
-
-      <Outbox version={0} />
-
-      <section className="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-2">
-        <HourlyCards hourly={hourly} shiftEnd={s?.shift_end} asOfIso={s?.as_of} />
-      </section>
-    </div>
-  )
-}
-
-function Placeholder() {
-  const { t } = useI18n()
-  return (
-    <div className="border-t border-gray-200 pt-4 dark:border-gray-800">
-      <Loading label={t("loading")} />
+          <div className="grid grid-cols-1 gap-3 lg:min-h-[320px] lg:flex-1 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+            <FlowChart board={data.board} className="h-[320px] lg:h-auto" />
+            <TruckList trips={data.trips} />
+          </div>
+        </>
+      ) : (
+        !error && (
+          <div className="rounded-xl border border-line bg-raise p-6">
+            <Loading label={t("loading")} />
+          </div>
+        )
+      )}
     </div>
   )
 }

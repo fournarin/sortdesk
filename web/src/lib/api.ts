@@ -104,6 +104,22 @@ export const api = {
 };
 
 export type HourPoint = { hour: string; received: number; dispatched: number; backlog: number }
+/** The shift every 5 minutes from its start, the last point at the chosen time. */
+export type FlowPoint = { at: string; received: number; sorted: number; dispatched: number; waiting: number }
+export type Outage = { start: string; end: string; ongoing: boolean; state: "down" | "slow" }
+export type Board = {
+  flow: FlowPoint[]
+  /** parcels the plan expected to arrive by now */
+  forecast: number
+  /** parcels promised to trucks planned to have left by now */
+  due_out: number
+  /** sorted, not yet on a truck */
+  to_load: number
+  /** waiting to be sorted at this minute yesterday */
+  waiting_yesterday: number
+  planned_heads: Record<string, number>
+  outages: Outage[]
+}
 export type Overview = {
   as_of: string
   summary: Summary
@@ -111,5 +127,6 @@ export type Overview = {
   hourly: HourPoint[]
   first_departure: string | null
   heads: Record<string, number>
+  board: Board
   simulated: boolean
 }

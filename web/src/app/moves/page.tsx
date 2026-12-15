@@ -6,7 +6,6 @@ import { Button } from "@/components/Button"
 import { Section } from "@/components/Section"
 import { Notice } from "@/components/Notice"
 import { Outbox } from "@/components/Outbox"
-import { PageHeader } from "@/components/PageHeader"
 import { api, type Moves } from "@/lib/api"
 import { useAsOf } from "@/lib/as-of"
 import { num } from "@/lib/format"
@@ -32,8 +31,7 @@ export default function MovesPage() {
     (m?.moves ?? []).reduce((n, x) => n + (x.to_role === role ? x.people : 0) - (x.from_role === role ? x.people : 0), 0)
 
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader summary={data?.summary} />
+    <div className="flex flex-col gap-6 px-4 py-6 sm:px-6 [&>*:first-child]:border-t-0 [&>*:first-child]:pt-0">
       <Notice message={notice} />
 
       <Section title={t("floor_title")}>

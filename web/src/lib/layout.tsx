@@ -1,25 +1,22 @@
 "use client"
 
-// The shell's state: the left sidebar (full or icon rail), the right agent panel (open or closed, how wide),
-// and on narrow screens which of the two is showing as a sheet. The choice is saved in localStorage.
+// The frame's state: the right agent panel (open or closed, how wide), and on narrow screens which
+// sheet is showing (the menu or the assistant). The panel's choice is saved in localStorage.
 // The visible effect is carried by attributes on <html> (see `layoutScript` and globals.css), so a saved
 // layout is already right on the first paint; React state only mirrors it for buttons and aria.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react"
 
 import { CHAT_MAX, CHAT_MIN, KEYS } from "@/lib/layout-script"
 
-export type Nav = "open" | "rail"
 export type Chat = "open" | "closed"
 export type Sheet = "nav" | "chat" | null
 
 const root = () => document.documentElement
 
 type Ctx = {
-  nav: Nav
   chat: Chat
   sheet: Sheet
   setSheet: (s: Sheet) => void
-  toggleNav: () => void
   toggleChat: () => void
   chatWidth: number
   setChatWidth: (px: number, save: boolean) => void
@@ -27,26 +24,17 @@ type Ctx = {
 const Layout = createContext<Ctx | null>(null)
 
 export function LayoutProvider({ children }: { children: React.ReactNode }) {
-  const [nav, setNavState] = useState<Nav>("open")
   const [chat, setChatState] = useState<Chat>("open")
-  const [chatWidth, setWidthState] = useState(360)
+  const [chatWidth, setWidthState] = useState(340)
   const [sheet, setSheet] = useState<Sheet>(null)
 
   // take over what the inline script wrote on <html>
   useEffect(() => {
-    const d = root().dataset
-    setNavState(d.nav === "rail" ? "rail" : "open")
-    setChatState(d.chat === "closed" ? "closed" : "open")
+    setChatState(root().dataset.chat === "closed" ? "closed" : "open")
     const x = parseInt(root().style.getPropertyValue("--chat-size"), 10)
     if (x) setWidthState(x)
   }, [])
 
-  const toggleNav = useCallback(() => {
-    const next: Nav = root().dataset.nav === "rail" ? "open" : "rail"
-    root().dataset.nav = next
-    localStorage.setItem(KEYS.nav, next)
-    setNavState(next)
-  }, [])
   const toggleChat = useCallback(() => {
     const next: Chat = root().dataset.chat === "open" ? "closed" : "open"
     root().dataset.chat = next
@@ -60,23 +48,20 @@ export function LayoutProvider({ children }: { children: React.ReactNode }) {
     if (save) localStorage.setItem(KEYS.chatWidth, String(w))
   }, [])
 
-  // Cmd/Ctrl+B and Cmd/Ctrl+L, as in VS Code and Cursor (the same keys fold the sidebar and the chat)
+  // Cmd/Ctrl+L opens and closes the chat, as in VS Code and Cursor
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return
-      const key = e.key.toLowerCase()
-      if (key !== "b" && key !== "l") return
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "l") return
       e.preventDefault()
-      if (key === "b") toggleNav()
-      else toggleChat()
+      toggleChat()
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [toggleNav, toggleChat])
+  }, [toggleChat])
 
   const value = useMemo(
-    () => ({ nav, chat, sheet, setSheet, toggleNav, toggleChat, chatWidth, setChatWidth }),
-    [nav, chat, sheet, toggleNav, toggleChat, chatWidth, setChatWidth],
+    () => ({ chat, sheet, setSheet, toggleChat, chatWidth, setChatWidth }),
+    [chat, sheet, toggleChat, chatWidth, setChatWidth],
   )
   return <Layout.Provider value={value}>{children}</Layout.Provider>
 }
@@ -93,5 +78,5 @@ const watchWide = (notify: () => void) => {
   q.addEventListener("change", notify)
   return () => q.removeEventListener("change", notify)
 }
-/** True from 1024 px: the panels sit beside the desk. Below that they are sheets. */
+/** True from 1024 px: the panel sits beside the page. Below that the menu and the assistant are sheets. */
 export const useWide = () => useSyncExternalStore(watchWide, () => window.matchMedia(WIDE).matches, () => false)

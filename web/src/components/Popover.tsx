@@ -18,8 +18,8 @@ const PopoverContent = React.forwardRef<
       sideOffset={sideOffset}
       align={align}
       className={cx(
-        "z-50 rounded-md border border-gray-200 bg-white p-3 text-[13px] text-gray-900 shadow-md outline-none",
-        "dark:border-gray-800 dark:bg-gray-950 dark:text-gray-50",
+        "z-50 rounded-md border border-line bg-raise p-3 text-[13px] text-ink shadow-md outline-none",
+        "dark:shadow-none",
         "data-[side=bottom]:animate-slideDownAndFade data-[side=top]:animate-slideUpAndFade",
         className,
       )}

@@ -81,7 +81,7 @@ const DrawerContent = React.forwardRef<
             // border color
             "border-gray-200 dark:border-gray-800",
             // background color
-            "bg-white dark:bg-gray-950",
+            "bg-side",
             // transition
             "data-[state=closed]:animate-drawerSlideRightAndFade data-[state=open]:animate-drawerSlideLeftAndFade",
             focusRing,

@@ -3,35 +3,70 @@
 @tailwind utilities;
 
 @layer base {
-  /* chart colours: one muted accent, a grey for "yesterday" and for the grid */
+  /*
+   * One set of surfaces for the whole frame: the side panels sit a step darker than the page, cards a
+   * step lighter. Orange is the one accent; blue and grey only tell the chart's lines apart; red only
+   * means "behind". Light mode has its own steps rather than flipped dark ones.
+   */
   :root {
-    --chart-accent: #4d6b8a;
-    --chart-muted: #a3a3a3;
-    --chart-grid: #ececec;
-    --chart-future: rgb(0 0 0 / 0.035);
+    --side: #f4f4f5;
+    --bg: #fafafa;
+    --raise: #ffffff;
+    --grid: #f0f0f1;
+    --line: rgba(23, 23, 23, 0.08);
+    --ink: #171717;
+    --mute: #525252;
+    --faint: #737373;
+    --acc: #e8620f;
+    --acc-strong: #b4500c;
+    --acc-light: #ff9a52;
+    --acc-deep: #b4500c;
+    --acc-ink: #b4500c;
+    --acc-bg: rgba(232, 98, 15, 0.09);
+    --on-acc: #ffffff;
+    --s-in: #8a8a90;
+    --s-ld: #3a6db5;
+    --red: #dc2626;
+    --good: #15803d;
+    --band: rgba(220, 38, 38, 0.06);
+    --tip-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
   }
   .dark {
-    --chart-accent: #809ebb;
-    --chart-muted: #6b6b6b;
-    --chart-grid: #1f1f1f;
-    --chart-future: rgb(255 255 255 / 0.04);
+    --side: #0f0f10;
+    --bg: #141415;
+    --raise: #19191b;
+    --grid: #232325;
+    --line: rgba(237, 237, 237, 0.08);
+    --ink: #ededed;
+    --mute: #a1a1a6;
+    --faint: #85858b;
+    --acc: #f2701e;
+    --acc-strong: #f2701e;
+    --acc-light: #ff9a52;
+    --acc-deep: #c2540e;
+    --acc-ink: #f2701e;
+    --acc-bg: rgba(242, 112, 30, 0.12);
+    --on-acc: #1b1206;
+    --s-in: #85858b;
+    --s-ld: #6e9bd6;
+    --red: #e5484d;
+    --good: #4cc38a;
+    --band: rgba(229, 72, 77, 0.07);
+    --tip-shadow: none;
   }
 
-  /* Panel sizes live on <html> so a saved layout is right on the first paint, before React runs. */
+  /* The chat panel's width lives on <html> so a saved layout is right on the first paint, before React runs. */
   html {
-    --nav-w: 224px;
     --chat-w: 0px;
     font-size: 14px;
     -webkit-text-size-adjust: 100%;
   }
-  html[data-nav="rail"] {
-    --nav-w: 48px;
-  }
   html[data-chat="open"] {
-    --chat-w: var(--chat-size, 360px);
+    --chat-w: var(--chat-size, 340px);
   }
   body {
-    @apply bg-white text-gray-900 dark:bg-gray-950 dark:text-gray-50;
+    background: var(--bg);
+    color: var(--ink);
   }
 }
 
@@ -43,10 +78,152 @@
 }
 
 @layer components {
-  /* things that exist only in the full sidebar, or only in the rail, or only while the chat is open */
-  html[data-nav="rail"] .rail-hide,
-  html:not([data-nav="rail"]) .rail-only,
   html[data-chat="closed"] .chat-panel {
     display: none;
+  }
+
+  /* --- the desk --- */
+
+  /* a narrow KPI card drops its words before its figures */
+  .kpi {
+    container-type: inline-size;
+  }
+  @container (max-width: 210px) {
+    .kpi .kpi-word {
+      display: none;
+    }
+  }
+  /* with the chat open on a desktop the cards are narrower, so the target gives way */
+  @media (min-width: 1024px) {
+    html[data-chat="open"] .kpi-target {
+      display: none;
+    }
+  }
+
+  /* floor plan, drawn in SVG; every colour comes from the tokens above */
+  .plan text {
+    font-family: inherit;
+  }
+  .plan .zf {
+    fill: var(--bg);
+    stroke: var(--line);
+  }
+  .plan .zn {
+    font-size: 12px;
+    font-weight: 500;
+    fill: var(--ink);
+  }
+  .plan .zp,
+  .plan .zq,
+  .plan .note {
+    font-size: 11px;
+    fill: var(--mute);
+  }
+  .plan .cap {
+    font-size: 11px;
+    fill: var(--faint);
+  }
+  .plan .red {
+    fill: var(--red);
+  }
+  .plan .good {
+    fill: var(--good);
+  }
+  .plan .pd {
+    fill: var(--mute);
+  }
+  .plan .pd-miss {
+    fill: none;
+    stroke: var(--red);
+    stroke-width: 1.2;
+    stroke-dasharray: 2 1.6;
+  }
+  .plan .qb {
+    fill: var(--grid);
+  }
+  .plan .qf {
+    fill: var(--faint);
+  }
+  .plan .qf.red {
+    fill: var(--red);
+  }
+  .plan .door {
+    fill: var(--grid);
+  }
+  .plan .door.red {
+    fill: var(--red);
+  }
+  .plan .belt {
+    fill: var(--grid);
+    stroke: var(--faint);
+    stroke-width: 1;
+  }
+  .plan .roll {
+    stroke: var(--line);
+    stroke-width: 1;
+  }
+  .plan .parcel {
+    fill: var(--faint);
+    opacity: 0.85;
+  }
+  .plan .loop {
+    fill: var(--raise);
+    stroke: var(--acc);
+    stroke-width: 10;
+  }
+  .plan .loop.red {
+    fill: var(--raise);
+    stroke: var(--red);
+  }
+  .plan .chute {
+    stroke: var(--grid);
+    stroke-width: 4;
+  }
+  .plan .conv {
+    stroke: var(--faint);
+    stroke-width: 1.5;
+    fill: none;
+  }
+
+  /* the trucks list folds its columns as its card gets narrower (the card, not the window) */
+  .trucks {
+    container-type: inline-size;
+  }
+  .truck-row {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) minmax(48px, 1.1fr) 40px minmax(72px, auto);
+    column-gap: 10px;
+    row-gap: 4px;
+    align-items: center;
+  }
+  @container (max-width: 420px) {
+    .truck-row {
+      grid-template-columns: 44px minmax(0, 1fr) 40px auto;
+    }
+    .truck-row .truck-bar {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+    .truck-row .truck-pct {
+      grid-row: 1;
+      grid-column: 3;
+    }
+    .truck-row .truck-state {
+      grid-row: 1;
+      grid-column: 4;
+    }
+    .truck-row .truck-more {
+      display: none;
+    }
+  }
+
+  /* the chart's header loses its subtitle before its buttons */
+  .flow {
+    container-type: inline-size;
+  }
+  @container (max-width: 560px) {
+    .flow .flow-sub {
+      display: none;
+    }
   }
 }

@@ -36,7 +36,7 @@ SOFTWARE.
 
 <https://github.com/tremorlabs/template-dashboard>, commit `ac673531b124244b75fef5c750df1fa9ee783d4a`, MIT (demo: dashboard.tremor.so).
 
-The page in `web/` is built from this template. Copied, with the licence header kept: `web/src/components/` Badge, Button, Card, Divider, Drawer, Input, Label, ProgressBar, Table, Tooltip (Tremor Raw); `web/src/lib/utils.ts`, `useOnWindowResize.tsx`; `web/tailwind.config.ts`, `postcss.config.mjs`, `tsconfig.json`, `.eslintrc.json`, `src/app/globals.css`, `favicon.ico`. Adapted: the sidebar and mobile drawer shell, the KPI card with a sparkline and delta badge, the table with progress bars. The template's `LineChart` and `chartUtils.ts` were copied first and later replaced by `web/src/components/Charts.tsx`. The Select component was dropped. The sortdesk components (`Sidebar`, `Kpi`, `TrucksCard`, `AskCard`, ...) are written on top of them. The licence is also in `web/LICENSE.md`.
+The page in `web/` is built from this template. Copied, with the licence header kept: `web/src/components/` Badge, Button, Card, Divider, Drawer, Input, Label, ProgressBar, Table, Tooltip (Tremor Raw); `web/src/lib/utils.ts`, `useOnWindowResize.tsx`; `web/tailwind.config.ts`, `postcss.config.mjs`, `tsconfig.json`, `.eslintrc.json`, `src/app/globals.css`, `favicon.ico`. Adapted: the mobile drawer. The template's sidebar shell, KPI card, `LineChart` and `chartUtils.ts` were used in earlier versions and have since been replaced by sortdesk's own title bar, cards and chart. The Select component was dropped. The sortdesk components (`AppShell`, `desk/`, `AgentChat`, ...) are written on top of the rest. The licence is also in `web/LICENSE.md`.
 
 ```
 The MIT License (MIT)
@@ -133,10 +133,10 @@ Installed with `npm`, inside Docker only; versions are pinned in `web/package-lo
 | --- | --- |
 | next, react, react-dom | MIT |
 | tailwindcss, @tailwindcss/forms, postcss | MIT |
-| recharts, tailwind-variants, tailwind-merge, clsx, next-themes | MIT |
+| tailwind-variants, tailwind-merge, clsx, next-themes | MIT |
 | @radix-ui/react-dialog, -label, -slot, -tooltip | MIT |
 | @remixicon/react | Apache-2.0 |
-| Inter, Noto Sans Thai (fonts, fetched at build by `next/font/google`) | SIL OFL 1.1 |
+| Noto Sans Thai (font, fetched at build by `next/font/google`) | SIL OFL 1.1 |
 
 ## lucide-icons/lucide
 
@@ -164,10 +164,11 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 <https://github.com/radix-ui/primitives>, MIT. `@radix-ui/react-popover` is used in `web/src/components/Popover.tsx` (the time picker), next to the dialog, tooltip, label and slot packages the Tremor components already use.
 
-## shadcn-ui/ui
+## Noto Sans Thai
 
-<https://github.com/shadcn-ui/ui>, MIT. Only the pattern is followed, no code is copied: a sidebar that collapses to an icon rail with Cmd/Ctrl+B (`web/src/components/shell/`, `web/src/lib/layout.tsx`). The agent panel on the right, its drag handle and Cmd/Ctrl+L are written for sortdesk.
+<https://fonts.google.com/noto/specimen/Noto+Sans+Thai>, SIL Open Font License 1.1, Copyright 2022 The Noto Project Authors. The one typeface of the page, for Thai and Latin text and the figures. It is fetched at build time by `next/font/google` and served with the page; the font files are not kept in the repo.
 
-## recharts/recharts, shadcn/ui charts, Vercel Analytics, Tremor spark chart
+## Patterns followed, no code copied
 
-Recharts (<https://github.com/recharts/recharts>, MIT) draws the charts in `web/src/components/Charts.tsx`. The patterns are studied from shadcn/ui charts (MIT: gradient area, dot tooltip, tabular numbers), Tremor's SparkAreaChart (MIT: smooth fill, no axes) and Vercel Analytics (a dashed tail for the unfinished period, three quiet gridlines). No code is copied from them; the file is written for sortdesk.
+- VS Code and Cursor: the assistant panel on the right that folds with Cmd/Ctrl+L and is dragged wider, and the status bar along the bottom (`web/src/components/shell/`).
+- shadcn/ui charts and Vercel Analytics (both MIT): quiet gridlines, a crosshair with a tooltip listing every line, tabular figures. The shift chart in `web/src/components/desk/FlowChart.tsx` is plain SVG written for sortdesk.

@@ -2,13 +2,14 @@
 
 // The assistant: a question box at the bottom, the answer above it, and the draft to confirm.
 // Its state lives in AgentProvider, so closing the panel or the sheet does not lose the conversation.
-import { ArrowUp, Sparkles } from "lucide-react"
+import { ArrowUp } from "lucide-react"
 import { createContext, useContext, useState } from "react"
 import { Approval } from "@/components/Approval"
 import { DemoScene } from "@/components/DemoScene"
 import { Notice } from "@/components/Notice"
 import { OUTBOX_CHANGED } from "@/components/Outbox"
 import { InfoTip } from "@/components/InfoTip"
+import { Mascot } from "@/components/Mascot"
 import { api, type Answer } from "@/lib/api"
 import { useAsOf } from "@/lib/as-of"
 import { useI18n } from "@/lib/i18n"
@@ -71,14 +72,14 @@ function Composer({ draft, setDraft }: { draft: string; setDraft: (v: string) =>
         }}
         maxLength={500}
         rows={3}
-        className="w-full resize-none rounded-md border border-gray-200 bg-transparent py-2 pl-3 pr-10 text-[13px] leading-5 text-gray-900 outline-none placeholder:text-gray-400 focus:border-gray-400 dark:border-gray-800 dark:text-gray-50 dark:placeholder:text-gray-600 dark:focus:border-gray-600"
+        className="w-full resize-none rounded-xl border border-line bg-raise py-2.5 pl-3 pr-11 text-[13px] leading-5 text-ink outline-none placeholder:text-faint focus:border-faint"
       />
       <button
         id="ask-go"
         type="submit"
         aria-label={t("send")}
         disabled={req.loading || !asOf || !draft.trim()}
-        className="absolute bottom-2 right-2 grid size-6 place-items-center rounded bg-gray-900 text-white disabled:bg-gray-200 disabled:text-gray-400 dark:bg-gray-50 dark:text-gray-900 dark:disabled:bg-gray-800 dark:disabled:text-gray-600"
+        className="absolute bottom-2.5 right-2.5 grid size-7 place-items-center rounded-lg bg-[var(--acc-strong)] text-[var(--on-acc)] transition-opacity disabled:opacity-35"
       >
         <ArrowUp className="size-4" aria-hidden="true" />
       </button>
@@ -92,7 +93,7 @@ function Exchange() {
   const a = req.data
   return (
     <div id="ask-result" className="flex flex-col gap-3">
-      <p className="ml-6 rounded-md bg-gray-100 px-3 py-2 text-[13px] text-gray-900 dark:bg-gray-900 dark:text-gray-50">{asked}</p>
+      <p className="ml-auto max-w-[85%] rounded-xl border border-line bg-raise px-3 py-2 text-[13px] text-ink">{asked}</p>
       {req.loading ? (
         <p role="status" className="text-[13px] text-gray-500 dark:text-gray-400">{t("loading")}</p>
       ) : req.error ? (
@@ -157,7 +158,7 @@ export function AgentChat() {
                 <li key={k}>
                   <button
                     type="button"
-                    className="w-full rounded-md border border-gray-200 px-2.5 py-1.5 text-left text-[13px] text-gray-700 hover:bg-gray-50 dark:border-gray-800 dark:text-gray-300 dark:hover:bg-gray-900"
+                    className="w-full rounded-lg border border-line bg-raise px-2.5 py-1.5 text-left text-[13px] text-mute transition-colors hover:border-faint hover:text-ink"
                     onClick={() => setDraft(t(k))}
                   >
                     {t(k)}
@@ -169,7 +170,7 @@ export function AgentChat() {
         )}
         <DemoScene />
       </div>
-      <div className="border-t border-gray-200 p-3 dark:border-gray-800">
+      <div className="p-3">
         <Composer draft={draft} setDraft={setDraft} />
       </div>
     </div>
@@ -181,7 +182,7 @@ export function AgentTitle() {
   const { t } = useI18n()
   return (
     <span className="flex items-center gap-2 text-[13px] font-medium">
-      <Sparkles className="size-4 text-gray-500 dark:text-gray-400" aria-hidden="true" />
+      <Mascot className="size-6" />
       {t("agent_title")}
       <InfoTip text={t("ask_hint")} />
     </span>

@@ -1,6 +1,6 @@
 "use client"
 
-// The right-hand agent panel: full height, folds away (Cmd/Ctrl+L), and its left edge can be dragged
+// The right-hand agent panel: the height of the page, folds away (Cmd/Ctrl+L), and its left edge can be dragged
 // to change the width. On narrow screens the same content opens as a sheet (see AppShell).
 import { PanelRightClose } from "lucide-react"
 import { useRef } from "react"
@@ -22,7 +22,7 @@ function ResizeHandle() {
       aria-valuemax={CHAT_MAX}
       aria-valuenow={chatWidth}
       tabIndex={0}
-      className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none hover:bg-gray-300/50 focus-visible:bg-gray-300/50 dark:hover:bg-gray-700/50 dark:focus-visible:bg-gray-700/50"
+      className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none transition-colors hover:bg-[var(--acc-bg)] focus-visible:bg-[var(--acc-bg)] focus-visible:outline-none"
       onPointerDown={(e) => {
         dragging.current = true
         e.currentTarget.setPointerCapture(e.pointerId)
@@ -53,17 +53,17 @@ export function AgentPanel() {
       id="agent-panel"
       aria-label={t("agent_title")}
       style={{ width: "var(--chat-w)", maxWidth: "50vw" }}
-      className="chat-panel sticky top-0 hidden h-dvh shrink-0 border-l border-gray-200 bg-white lg:block dark:border-gray-800 dark:bg-gray-950"
+      className="chat-panel relative hidden shrink-0 border-l border-line bg-side lg:block"
     >
       <ResizeHandle />
       <div className="flex h-full flex-col">
-        <div className="flex h-12 shrink-0 items-center justify-between border-b border-gray-200 px-3 dark:border-gray-800">
+        <div className="flex h-12 shrink-0 items-center justify-between border-b border-line pl-4 pr-2">
           <AgentTitle />
           <button
             type="button"
             aria-label={t("agent_close")}
             onClick={toggleChat}
-            className="grid size-8 place-items-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-900 dark:hover:text-gray-50"
+            className="grid size-8 place-items-center rounded-md text-faint transition-colors hover:bg-grid hover:text-ink"
           >
             <PanelRightClose className="size-4" aria-hidden="true" />
           </button>

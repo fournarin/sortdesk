@@ -1,5 +1,6 @@
 // The sortdesk mark (docs/brand, PR #2): a conveyor belt bent into an S with parcels riding on it.
-// The belt takes the text colour; the empty parcels take the page colour so one component fits both themes.
+// The belt takes the text colour; the empty parcels take the colour of the bar behind it (the title bar and
+// the sheets are both `--side`), so one component fits both themes.
 export function LogoMark({ className }: { className?: string }) {
   return (
     <svg viewBox="7.75 7.5 48.5 49" className={className} aria-hidden="true">
@@ -9,9 +10,9 @@ export function LogoMark({ className }: { className?: string }) {
         stroke="currentColor"
         strokeWidth={10}
       />
-      <rect x={38.8} y={9.3} width={6.4} height={6.4} rx={1.28} className="fill-white dark:fill-gray-950" />
-      <rect x={28.8} y={28.8} width={6.4} height={6.4} rx={1.28} className="fill-accent-500" />
-      <rect x={18.8} y={48.3} width={6.4} height={6.4} rx={1.28} className="fill-white dark:fill-gray-950" />
+      <rect x={38.8} y={9.3} width={6.4} height={6.4} rx={1.28} fill="var(--side)" />
+      <rect x={28.8} y={28.8} width={6.4} height={6.4} rx={1.28} fill="var(--acc)" />
+      <rect x={18.8} y={48.3} width={6.4} height={6.4} rx={1.28} fill="var(--side)" />
     </svg>
   )
 }

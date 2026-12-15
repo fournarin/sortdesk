@@ -7,17 +7,26 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        // pure neutral greys (no blue cast), one muted accent, and two desaturated risk colours
+        // pure neutral greys; the frame's own surfaces and inks come from CSS variables (globals.css)
         gray: colors.neutral,
+        page: "var(--bg)",
+        raise: "var(--raise)",
+        side: "var(--side)",
+        grid: "var(--grid)",
+        line: "var(--line)",
+        ink: "var(--ink)",
+        mute: "var(--mute)",
+        faint: "var(--faint)",
+        // one orange accent (500 is the dark-mode mark, 600 the light one, 700 for text on white)
         accent: {
-          50: "#f4f7fa", 100: "#e6edf3", 200: "#cbd9e5", 300: "#a6bdd1", 400: "#809ebb",
-          500: "#6283a3", 600: "#4d6b8a", 700: "#405770", 800: "#374a5e", 900: "#303e4f", 950: "#1d2733",
+          50: "#fff5ed", 100: "#ffe8d5", 200: "#fdcda9", 300: "#fbaa72", 400: "#f7883f",
+          500: "#f2701e", 600: "#e8620f", 700: "#b4500c", 800: "#8f4211", 900: "#743811", 950: "#3f1a06",
         },
-        danger: "#c4625b",
+        danger: "#dc4a4f",
         caution: "#b8924f",
       },
       fontFamily: {
-        sans: ["var(--font-inter)", "var(--font-thai)", "ui-sans-serif", "system-ui", "sans-serif"],
+        sans: ["var(--font-thai)", "ui-sans-serif", "system-ui", "sans-serif"],
       },
       keyframes: {
         hide: {

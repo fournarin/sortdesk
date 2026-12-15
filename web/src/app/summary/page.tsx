@@ -4,7 +4,6 @@ import { useState } from "react"
 import { Button } from "@/components/Button"
 import { Section } from "@/components/Section"
 import { Notice } from "@/components/Notice"
-import { PageHeader } from "@/components/PageHeader"
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRoot, TableRow } from "@/components/Table"
 import { hhmm, num } from "@/lib/format"
 import { useI18n, type Key } from "@/lib/i18n"
@@ -23,8 +22,7 @@ export default function SummaryPage() {
   const role = (r: string) => t(`stage_${r}` as Key)
 
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader summary={s} />
+    <div className="flex flex-col gap-6 px-4 py-6 sm:px-6">
       <Notice message={copied} />
       {error && (
         <p role="alert" className="text-[13px] text-danger">

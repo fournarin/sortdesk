@@ -15,11 +15,11 @@ export function DemoScene() {
   const at = new Date(`${SCENE}:00+07:00`)
   if (at < new Date(range.first) || at > new Date(range.last)) return null
   return (
-    <div className="flex items-center gap-2 border-t border-gray-200 pt-3 text-[13px] text-gray-500 dark:border-gray-800 dark:text-gray-400">
+    <div className="flex items-center gap-2 border-t border-line pt-3 text-[13px] text-faint">
       <span>{t("demo_title")}</span>
       <InfoTip text={t("demo_body")} />
       {asOf !== SCENE && (
-        <button type="button" onClick={() => setAsOf(SCENE)} className="ml-auto text-gray-900 underline-offset-2 hover:underline dark:text-gray-50">
+        <button type="button" onClick={() => setAsOf(SCENE)} className="ml-auto text-ink underline-offset-2 hover:underline">
           {t("demo_go")}
         </button>
       )}

@@ -215,8 +215,10 @@ def test_the_scene_from_question_to_confirmed_move(page, outbox):
 def test_the_desk_shows_the_shift_before_anyone_asks(page):
     # the overview query takes about 2 s and more when the machine is busy
     expect(page.locator("#trips")).to_be_visible(timeout=20_000)
-    expect(page.locator("#cards")).to_contain_text("ค้างในศูนย์")
-    expect(page.locator("#backlog-chart")).to_be_visible()
+    expect(page.locator("#cards")).to_contain_text("รอคัด")
+    expect(page.locator("#flow-chart")).to_be_visible()
+    expect(page.get_by_role("img", name="สายคัดแยก")).to_contain_text("เครื่องคัดแยก")
+    expect(page.locator("#trips")).to_contain_text("เสี่ยงสุด")
     expect(page.locator("#shift")).to_have_text("กะ 15:00–23:00")
     expect(page.locator("#approval")).to_be_hidden()
 
@@ -232,12 +234,12 @@ def test_the_time_control_and_chart_zoom_change_what_is_shown(page):
         page.get_by_role("button", name="เดินหน้า 15 นาที").click()
     expect(trigger).to_contain_text("16:00")
 
-    page.get_by_role("button", name="ซูมออก").click()
-    expect(page.get_by_text("12 ชม. ถึง 16:00")).to_be_visible(timeout=20_000)
-    page.get_by_role("button", name="เลื่อนไปก่อนหน้า").click()
-    expect(page.get_by_text("12 ชม. ถึง 10:00")).to_be_visible()
-    page.get_by_role("button", name="กลับค่าเริ่มต้น").click()
-    expect(page.get_by_text("ทั้งกะ")).to_be_visible()
+    chart = page.locator("#flow-chart")
+    expect(chart.get_by_role("img")).to_have_attribute("aria-label", "พัสดุสะสม 15:00 ถึง 16:00", timeout=20_000)
+    chart.get_by_role("button", name="ซูมเข้า").click()
+    expect(chart.get_by_role("img")).not_to_have_attribute("aria-label", "พัสดุสะสม 15:00 ถึง 16:00")
+    chart.get_by_role("button", name="ทั้งกะ").click()
+    expect(chart.get_by_role("img")).to_have_attribute("aria-label", "พัสดุสะสม 15:00 ถึง 16:00")
 
 
 def test_the_summary_is_shown_without_a_button_and_sends_nothing(page, outbox):
@@ -254,7 +256,7 @@ def test_the_summary_is_shown_without_a_button_and_sends_nothing(page, outbox):
 def test_the_page_speaks_english_and_has_a_dark_mode(page):
     page.get_by_role("button", name="EN").click()
     expect(page.get_by_role("link", name="Shift summary")).to_be_visible()
-    expect(page.locator("nav")).to_contain_text("Simulated data")
+    expect(page.locator("footer")).to_contain_text("Simulated data")
     page.get_by_role("button", name="Toggle light/dark").click()
     dark = page.evaluate("document.documentElement.classList.contains('dark')")
     page.get_by_role("button", name="Toggle light/dark").click()
@@ -276,7 +278,7 @@ def test_a_narrow_screen_does_not_scroll_sideways(browser, site):
 def test_the_menu_is_a_sheet_on_a_narrow_screen(browser, site):
     narrow = browser.new_page(viewport={"width": 390, "height": 800})
     narrow.goto(site)
-    expect(narrow.locator("#sidebar")).to_be_hidden()  # no sidebar beside the page
+    expect(narrow.get_by_role("link", name="ย้ายคน")).to_be_hidden()  # the tabs in the title bar fold into the menu
     expect(narrow.locator("#agent-panel")).to_be_hidden()
     narrow.get_by_role("button", name="เปิดเมนู").click()
     expect(narrow.get_by_role("dialog").get_by_role("link", name="สรุปปลายกะ")).to_be_visible()
@@ -284,25 +286,8 @@ def test_the_menu_is_a_sheet_on_a_narrow_screen(browser, site):
 
 
 def width(page: Page, selector: str) -> float:
-    page.wait_for_timeout(300)  # the sidebar's width is animated for 150 ms
+    page.wait_for_timeout(300)  # the panel's width is animated for 150 ms
     return page.locator(selector).bounding_box()["width"]
-
-
-def test_the_sidebar_folds_to_an_icon_rail_and_the_choice_is_saved(page):
-    html = page.locator("html")
-    expect(html).to_have_attribute("data-nav", "open")
-    assert width(page, "#sidebar") > 200
-    page.get_by_role("button", name="ย่อแถบเมนู").click()
-    expect(html).to_have_attribute("data-nav", "rail")
-    assert width(page, "#sidebar") <= 50
-    expect(page.get_by_role("link", name="ย้ายคน")).to_be_visible()  # still reachable as an icon
-    page.reload()
-    expect(html).to_have_attribute("data-nav", "rail")  # saved
-    page.keyboard.press("Control+b")
-    expect(html).to_have_attribute("data-nav", "open")
-    assert page.evaluate("localStorage.getItem('sortdesk.nav')") == "open"
-    page.keyboard.press("Meta+b")
-    expect(html).to_have_attribute("data-nav", "rail")
 
 
 def test_the_agent_panel_folds_and_its_width_is_dragged_and_saved(page):
@@ -341,12 +326,18 @@ def test_a_conversation_survives_folding_the_agent_panel(page, outbox):
     expect(page.locator("#ask-answer")).to_contain_text("นครราชสีมา")
 
 
-def test_the_charts_mark_now_hide_the_empty_series_and_show_a_hover_tooltip(page):
-    chart = page.locator("#backlog-chart")
-    expect(chart.locator(".recharts-reference-line")).to_be_visible(timeout=20_000)
-    expect(chart).to_contain_text("20:40")  # the dashed "now" line
-    expect(page.locator("#flow-chart")).to_contain_text("ยังไม่มีรถออก")  # no flat line at 0 for trucks that have not left
+def test_the_shift_chart_reads_every_line_where_it_is_pointed_and_lines_can_be_hidden(page):
+    chart = page.locator("#flow-chart")
+    lines = chart.locator("svg polyline")
+    expect(lines).to_have_count(4, timeout=20_000)
     chart.scroll_into_view_if_needed()
-    box = chart.locator(".recharts-surface").bounding_box()
+    box = chart.get_by_role("img").bounding_box()
     page.mouse.move(box["x"] + box["width"] * 0.6, box["y"] + box["height"] / 2)
-    expect(chart.locator(".recharts-tooltip-wrapper")).to_contain_text("เมื่อวาน")
+    tip = chart.get_by_role("tooltip")
+    expect(tip).to_contain_text("รอคัด")
+    expect(tip).to_contain_text("คัดเสร็จ")
+    page.mouse.move(0, 0)
+    expect(tip).to_be_hidden()
+    chart.get_by_role("button", name="เข้ามา").click()
+    expect(lines).to_have_count(3)
+    expect(chart.get_by_role("button", name="เข้ามา")).to_have_attribute("aria-pressed", "false")

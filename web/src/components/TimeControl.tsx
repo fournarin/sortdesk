@@ -27,8 +27,8 @@ function daysIn(range: { first: string; last: string } | null): string[] {
   return days
 }
 
-const quick = "text-gray-500 underline-offset-2 hover:text-gray-900 hover:underline dark:text-gray-400 dark:hover:text-gray-50"
-const step = "grid size-7 place-items-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-900 dark:hover:text-gray-50"
+const quick = "text-mute underline-offset-2 hover:text-ink hover:underline"
+const step = "grid size-6 place-items-center rounded text-faint hover:bg-grid hover:text-ink disabled:opacity-40"
 
 export function TimeControl({ summary }: { summary?: Summary }) {
   const { t, lang } = useI18n()
@@ -60,10 +60,10 @@ export function TimeControl({ summary }: { summary?: Summary }) {
           <button
             type="button"
             aria-label={t("time_pick")}
-            className="flex h-7 items-center gap-2 rounded-md px-2 text-[13px] hover:bg-gray-100 dark:hover:bg-gray-900"
+            className="flex h-6 items-center gap-1.5 rounded px-1.5 text-xs hover:bg-grid"
           >
-            <span className="num font-medium">{time}</span>
-            {ready && <span className="text-gray-500 dark:text-gray-400">{dayLabel(day, { weekday: "short", day: "numeric", month: "short" })}</span>}
+            <span className="num font-medium text-ink">{time}</span>
+            {ready && <span className="text-faint">{dayLabel(day, { weekday: "short", day: "numeric", month: "short" })}</span>}
           </button>
         </PopoverTrigger>
         <PopoverContent className="w-60">
@@ -84,7 +84,7 @@ export function TimeControl({ summary }: { summary?: Summary }) {
                 onClick={() => setAsOf(`${d}T${time}`)}
                 className={cx(
                   "num h-7 rounded text-[13px]",
-                  d === day ? "bg-gray-900 text-white dark:bg-gray-50 dark:text-gray-900" : "text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-900",
+                  d === day ? "bg-ink text-page" : "text-mute hover:bg-grid hover:text-ink",
                 )}
               >
                 {Number(d.slice(8))}

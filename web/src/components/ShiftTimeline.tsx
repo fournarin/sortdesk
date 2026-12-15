@@ -2,7 +2,8 @@
 
 // The shift as one thin line: how much of it has gone, where "now" is, and the cut-offs of the next
 // trucks as small dots (only the truck most at risk, and the next in line, carry a colour).
-// The whole line is also a slider: drag or click it to move the time.
+// The whole line is also a slider: drag or click it to move the time. In the status bar it is drawn
+// `compact`, without the hour labels.
 import { useEffect, useRef, useState } from "react"
 import { useAsOf } from "@/lib/as-of"
 import { hhmm, localInput, shiftLocal } from "@/lib/format"
@@ -10,7 +11,7 @@ import { useI18n } from "@/lib/i18n"
 import type { Summary, Trip } from "@/lib/api"
 import { cx } from "@/lib/utils"
 
-export function ShiftTimeline({ summary, trips = [] }: { summary: Summary; trips?: Trip[] }) {
+export function ShiftTimeline({ summary, trips = [], compact = false }: { summary: Summary; trips?: Trip[]; compact?: boolean }) {
   const { t } = useI18n()
   const { asOf, setAsOf } = useAsOf()
   const start = new Date(summary.shift_start).getTime()
@@ -39,8 +40,8 @@ export function ShiftTimeline({ summary, trips = [] }: { summary: Summary; trips
   const every = Math.max(1, Math.ceil((48 * Math.max(1, hours.length - 1)) / Math.max(1, width)))
 
   return (
-    <div ref={box} className="relative pb-5 pt-2" aria-label={t("timeline_title")} role="group">
-      <div className="relative h-1 rounded-full bg-gray-200 dark:bg-gray-800">
+    <div ref={box} className={cx("relative", compact ? "py-1" : "pb-5 pt-2")} aria-label={t("timeline_title")} role="group">
+      <div className="relative h-1 rounded-full bg-grid">
         <input
           type="range"
           aria-label={t("scrub")}
@@ -53,9 +54,9 @@ export function ShiftTimeline({ summary, trips = [] }: { summary: Summary; trips
           onChange={(e) => setAsOf(shiftLocal(first, Number(e.target.value)))}
           className="absolute -inset-y-3 z-20 h-7 w-full cursor-pointer opacity-0 disabled:cursor-default"
         />
-        <div className="pointer-events-none absolute inset-y-0 left-0 rounded-full bg-accent-500 dark:bg-accent-400" style={{ width: `${now}%` }} />
+        <div className="pointer-events-none absolute inset-y-0 left-0 rounded-full bg-[var(--acc)]" style={{ width: `${now}%` }} />
         {pins.map(({ trip, i, pos }) => {
-          const tone = i === 0 ? "bg-danger" : trip.waiting_sort >= worst * 0.7 ? "bg-caution" : "bg-gray-400 dark:bg-gray-500"
+          const tone = i === 0 ? "bg-[var(--red)]" : trip.waiting_sort >= worst * 0.7 ? "bg-caution" : "bg-faint"
           return (
             <span
               key={trip.trip_id}
@@ -65,9 +66,9 @@ export function ShiftTimeline({ summary, trips = [] }: { summary: Summary; trips
             />
           )
         })}
-        <span className="pointer-events-none absolute top-1/2 z-10 h-3 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded bg-gray-900 dark:bg-gray-50" style={{ left: `${now}%` }} />
+        <span className="pointer-events-none absolute top-1/2 z-10 h-3 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded bg-ink" style={{ left: `${now}%` }} />
       </div>
-      <div className="relative mt-2 h-4 text-[11px] text-gray-500 dark:text-gray-400">
+      {!compact && <div className="relative mt-2 h-4 text-[11px] text-faint">
         {hours.map((h, k) =>
           k % every ? null : (
             <span
@@ -79,7 +80,7 @@ export function ShiftTimeline({ summary, trips = [] }: { summary: Summary; trips
             </span>
           ),
         )}
-      </div>
+      </div>}
     </div>
   )
 }
