@@ -13,7 +13,7 @@ from psycopg.rows import dict_row
 from sortdesk_app import api, db, summary, tools
 from sortdesk_app.agent import BANGKOK
 
-EVENING_END = datetime(2026, 12, 1, 23, 0, tzinfo=BANGKOK)  # inside every load, CI's 7 days too
+EVENING_END = datetime(2026, 12, 1, 23, 0, tzinfo=BANGKOK)  # inside every load, CI's 14 days too
 MID_SHIFT = datetime(2026, 12, 1, 20, 40, tzinfo=BANGKOK)
 
 

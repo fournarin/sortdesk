@@ -3,7 +3,7 @@
 The page, the API, the graph, the outbox and the read-only role are real. Two things are
 stood in: the model replies are the recorded ones (never a live call), and the queues,
 heads and trucks are the values the loaded 13 Dec data gave at 20:40, so the scene is the
-same on CI's light week of data.
+same on CI's light two weeks of data.
 """
 
 import json

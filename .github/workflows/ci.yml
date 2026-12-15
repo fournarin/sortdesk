@@ -40,8 +40,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --group dbt
-      - name: Load a small week of data
-        run: PYTHONPATH=sim uv run python -m sortdesk_sim --days 7 --base-daily 30000 --dsn postgresql://postgres:postgres@localhost:5432/sortdesk
+      - name: Load two light weeks of data, up to the 13 Dec scene the browser test picks
+        run: PYTHONPATH=sim uv run python -m sortdesk_sim --days 14 --base-daily 30000 --dsn postgresql://postgres:postgres@localhost:5432/sortdesk
       - name: Build and test the KPI models
         run: cd dbt && uv run --group dbt dbt build --profiles-dir .
       - uses: actions/setup-node@v4
