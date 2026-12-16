@@ -12,7 +12,7 @@ import { Logo } from "@/components/Logo"
 import { Mascot } from "@/components/Mascot"
 import { Tooltip } from "@/components/Tooltip"
 import { AgentPanel } from "@/components/shell/AgentPanel"
-import { DataStatus, LangSwitch, NavLinks, NavTabs, ThemeButton } from "@/components/shell/Nav"
+import { DataStatus, LangSwitch, SessionLinks, SessionTabs, ThemeButton } from "@/components/shell/Nav"
 import { StatusBar } from "@/components/shell/StatusBar"
 import { Ticker } from "@/components/shell/Ticker"
 import { useI18n } from "@/lib/i18n"
@@ -33,7 +33,7 @@ function TitleBar() {
       <Link href="/" className={cx("shrink-0 rounded-md text-ink", focusRing)}>
         <Logo />
       </Link>
-      <NavTabs />
+      <SessionTabs />
       <Ticker className="mx-1 hidden flex-1 sm:flex lg:mx-2" />
       <span className="flex-1 sm:hidden" />
       <button type="button" aria-label={t("agent_open")} className={cx(iconButton, "lg:hidden")} onClick={() => setSheet("chat")}>
@@ -78,7 +78,7 @@ function Sheets() {
           </DrawerHeader>
           <DrawerBody>
             <nav aria-label={t("nav_label")} className="flex flex-1 flex-col gap-6">
-              <NavLinks />
+              <SessionLinks />
               <div className="flex flex-col gap-3 text-xs text-faint">
                 <DataStatus />
                 <div className="flex items-center justify-between">
