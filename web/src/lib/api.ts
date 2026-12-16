@@ -121,11 +121,27 @@ export type Board = {
   outages: Outage[]
   /** events of the shift to the second: [seconds after the shift start, count] */
   ticks: Record<"arrive" | "unload" | "induct" | "sort" | "depart", [number, number][]>
+  /** what the chart's targets come from: the hourly forecast, and the trucks planned to leave */
+  plan?: { hours: { hour: string; parcels: number }[]; trucks: { planned_departure: string; promised: number }[] }
+}
+/** An inbound truck at a dock with parcels still on it, or one due soon. Times after `as_of` are null. */
+export type InboundTruck = {
+  trip_id: number
+  origin_code: string
+  planned_arrival: string
+  arrived_at: string | null
+  dock: string | null
+  unload_start: string | null
+  parcel_count: number
+  unloaded: number
 }
 export type Overview = {
   as_of: string
   summary: Summary
   trips: Trip[]
+  inbound?: InboundTruck[]
+  /** per truck id: parcels waiting to be sorted up to and including that truck's last one */
+  queue_ahead?: Record<string, number>
   hourly: HourPoint[]
   first_departure: string | null
   heads: Record<string, number>

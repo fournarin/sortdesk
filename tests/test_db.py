@@ -44,6 +44,36 @@ def test_worst_truck_comes_first(conn):
     assert waiting == sorted(waiting, reverse=True)
 
 
+def test_inbound_trucks_never_show_a_time_after_as_of(conn):
+    first, last = tools.data_range(conn)
+    as_of = (first + (last - first) / 2).replace(hour=20, minute=40, second=0, microsecond=0)
+    trucks = tools.inbound_trucks(conn, as_of)
+    assert trucks
+    for t in trucks:
+        assert t["arrived_at"] is None or t["arrived_at"] <= as_of
+        assert t["unload_start"] is None or (t["arrived_at"] is not None and t["unload_start"] <= as_of)
+        # a truck still listed after arriving has parcels left on it; one not here has none off it
+        assert t["unloaded"] < t["parcel_count"] if t["arrived_at"] else t["unloaded"] == 0
+        assert t["arrived_at"] is not None or t["planned_arrival"] <= as_of + timedelta(hours=2)
+    # those at a dock come first, in the order they arrived
+    here = [t["arrived_at"] for t in trucks if t["arrived_at"]]
+    assert here == sorted(here) and trucks[: len(here)] == [t for t in trucks if t["arrived_at"]]
+
+
+def test_a_truck_is_never_further_back_in_the_sort_line_than_the_whole_line(conn):
+    first, last = tools.data_range(conn)
+    as_of = (first + (last - first) / 2).replace(hour=20, minute=40, second=0, microsecond=0)
+    trips = tools.trips_at_risk(conn, as_of, hours=3, limit=8)
+    ahead = tools.queue_ahead(conn, as_of, [t["trip_id"] for t in trips])
+    waiting = tools.shift_board(conn, as_of, as_of - timedelta(hours=1), as_of)["flow"][-1]["waiting"]
+    for t in trips:
+        if t["waiting_sort"]:
+            assert t["waiting_sort"] <= ahead[t["trip_id"]] <= waiting
+        else:
+            assert t["trip_id"] not in ahead
+    assert tools.queue_ahead(conn, as_of, []) == {}
+
+
 def test_queues_and_heads_on_an_evening(conn):
     as_of = datetime(2026, 12, 1, 20, 40, tzinfo=BANGKOK)  # inside every load, CI's 7 days too
     queues = tools.queues(conn, as_of)

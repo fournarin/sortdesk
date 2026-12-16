@@ -186,6 +186,9 @@ class Overview(BaseModel):
     as_of: str
     summary: dict[str, Any]
     trips: list[tools.TripRisk]
+    inbound: list[tools.InboundTruck]
+    #: per truck id, the parcels waiting to be sorted up to and including its last one
+    queue_ahead: dict[int, int]
     hourly: list[tools.HourPoint]
     first_departure: datetime | None
     heads: dict[str, int]
@@ -218,6 +221,7 @@ def overview(as_of: datetime) -> Overview:
     jobs = {
         "summary": (summary.end_of_shift, at),
         "trips": (tools.trips_at_risk, at, 3, 8),
+        "inbound": (tools.inbound_trucks, at),
         "hourly": (tools.hourly_flow, at, shift_hours),
         "first": (tools.first_planned_departure, start),
         "heads": (tools.heads, at),
@@ -229,10 +233,16 @@ def overview(as_of: datetime) -> Overview:
             got = {name: future.result() for name, future in done.items()}
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+    try:
+        ahead = _in_own_connection(tools.queue_ahead, at, [t["trip_id"] for t in got["trips"]])
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
     return Overview(
         as_of=at.isoformat(),
         summary=dict(got["summary"]),
         trips=got["trips"],
+        inbound=got["inbound"],
+        queue_ahead=ahead,
         hourly=got["hourly"],
         first_departure=got["first"],
         heads=got["heads"],

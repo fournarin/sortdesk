@@ -5,9 +5,14 @@
 // sorted). It opens on the last hour. The wheel or a pinch zooms around the pointer, dragging moves
 // the window, and double-click goes back to the last hour. The strip under it shows the whole shift
 // with the window marked: drag the window or its edges, or click the strip to jump there. Point, or
-// use the arrow keys, to read every line at that moment; sorter stops are shaded behind the lines.
+// use the arrow keys, to read every line at that moment; sorter stops are shaded behind the lines,
+// and the list beside the title gives each stop's time and length (pick one to zoom to it).
+// Pick a line in the legend to see it alone against its target, dashed: the plan's hourly forecast
+// of parcels coming in, which every stage has to keep up with, or for parcels loaded out, what the
+// trucks planned to have left by then were promised. Pick it again to see every line.
 // A plain line chart: straight segments, no fills, no glow.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/Popover"
 import type { Board } from "@/lib/api"
 import { hhmm, num } from "@/lib/format"
 import { useI18n, type Key as Label } from "@/lib/i18n"
@@ -75,7 +80,8 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
   const noOut = cum.depart[S] === 0
 
   const [mode, setMode] = useState<Mode>("rate")
-  const [off, setOff] = useState<Partial<Record<SKey, boolean>>>({})
+  const [solo, setSolo] = useState<SKey | null>(null)
+  const [stopsOpen, setStopsOpen] = useState(false)
   const [hov, setHov] = useState<number | null>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
   const box = useRef<HTMLDivElement>(null)
@@ -90,6 +96,28 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
     setHov(null)
     setView(firstView())
   }, [S, startMs, firstView])
+  useEffect(() => setSolo(null), [mode])
+
+  // targets from the plan, to every second of the shift: parcels the forecast expects per minute
+  // (the hour's forecast spread evenly), the running total of that, and the parcels promised to
+  // trucks planned to have left by each moment
+  const plan = useMemo(() => {
+    const perMin = new Float32Array(S + 1)
+    const inCum = new Float64Array(S + 1)
+    const outCum = new Float64Array(S + 1)
+    const hours = board.plan?.hours ?? []
+    for (const h of hours) {
+      const a = Math.round((new Date(h.hour).getTime() - startMs) / 1000)
+      for (let sec = Math.max(0, a); sec < Math.min(S + 1, a + 3600); sec++) perMin[sec] = h.parcels / 60
+    }
+    for (let sec = 1; sec <= S; sec++) inCum[sec] = inCum[sec - 1] + perMin[sec] / 60
+    for (const tr of board.plan?.trucks ?? []) {
+      const at = Math.ceil((new Date(tr.planned_departure).getTime() - startMs) / 1000)
+      if (at <= S) outCum[Math.max(0, at)] += tr.promised
+    }
+    for (let sec = 1; sec <= S; sec++) outCum[sec] += outCum[sec - 1]
+    return { has: hours.length > 0, perMin, inCum, outCum }
+  }, [board.plan, S, startMs])
 
   /** keep a window inside the shift and no narrower than five minutes */
   const fit = useCallback(
@@ -181,9 +209,32 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
   )
   const value = useCallback((key: SKey, sec: number) => valueOver(key, sec, bucket), [valueOver, bucket])
 
+  /** the target for a line at a moment, or null when the line has none (what waits has no target) */
+  const target = useCallback(
+    (key: SKey, sec: number): number | null => {
+      if (!plan.has) return null
+      const at = Math.max(0, Math.min(S, Math.round(sec)))
+      switch (key) {
+        case "unload":
+        case "induct":
+        case "rsort":
+          return Math.round(plan.perMin[at])
+        case "received":
+        case "sorted":
+          return Math.round(plan.inCum[at])
+        case "dispatched":
+          return (board.plan?.trucks.length ?? 0) > 0 ? Math.round(plan.outCum[at]) : null
+        default:
+          return null
+      }
+    },
+    [plan, S, board.plan],
+  )
+
   const all = SERIES[mode]
   const unavailable = (s: Series) => s.key === "dispatched" && noOut
-  const shown = all.filter((s) => !off[s.key] && !unavailable(s))
+  const shown = all.filter((s) => (solo ? s.key === solo : true) && !unavailable(s))
+  const goal = solo && shown.length === 1 && target(solo, S) != null ? shown[0] : null
 
   // the moments drawn: whole buckets across the view, one past each edge so the line runs off it
   const times = useMemo(() => {
@@ -197,10 +248,12 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
 
   const { top, step } = useMemo(() => {
     let max = 1
-    for (const s of shown) for (const x of times) if (x >= v0 - bucket && x <= v1 + bucket) max = Math.max(max, value(s.key, x))
+    for (const s of shown)
+      for (const x of times)
+        if (x >= v0 - bucket && x <= v1 + bucket) max = Math.max(max, value(s.key, x), goal ? (target(goal.key, x) ?? 0) : 0)
     const st = niceStep(max)
     return { top: Math.ceil(max / st) * st, step: st }
-  }, [shown, times, v0, v1, bucket, value])
+  }, [shown, times, v0, v1, bucket, value, goal, target])
 
   const X = (s: number) => L + ((s - v0) / Math.max(1e-9, span)) * iw
   const Y = (v: number) => T + ih - (v / top) * ih
@@ -215,6 +268,25 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [shown, times, value, v0, span, iw, ih, top],
   )
+
+  // the target drawn as steps where it moves in steps (the hourly plan, trucks leaving)
+  const goalLine = useMemo(() => {
+    if (!goal) return ""
+    const pts: [number, number][] = []
+    const a = Math.max(0, Math.floor(v0) - bucket)
+    const b = Math.min(S, Math.ceil(v1) + bucket)
+    let prev: number | null = null
+    const stepEvery = Math.max(1, Math.round(span / 600))
+    for (let sec = a; sec <= b; sec += stepEvery) {
+      const v = target(goal.key, sec) ?? 0
+      if (prev != null && v !== prev) pts.push([X(sec), Y(prev)])
+      pts.push([X(sec), Y(v)])
+      prev = v
+    }
+    return polyline(pts)
+    // X and Y follow from these
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [goal, target, v0, v1, bucket, S, span, iw, ih, top])
 
   if (!flow.length) return null
 
@@ -263,12 +335,19 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
   for (let s = Math.ceil(v0 / tickEvery) * tickEvery; s <= v1 + 0.01; s += tickEvery) ticks.push(s)
 
   const secOf = (iso: string) => (new Date(iso).getTime() - startMs) / 1000
+  const stops = board.outages.map((o) => ({ from: secOf(o.start), to: secOf(o.end), ongoing: o.ongoing, state: o.state }))
+  const stopMin = Math.round(stops.reduce((n, o) => n + (o.to - o.from), 0) / 60)
   const bands = board.outages
     .map((o) => ({ from: Math.max(v0, secOf(o.start)), to: Math.min(v1, secOf(o.end)) }))
     .filter((o) => o.to > o.from)
 
   const endAt = Math.min(S, snap(v1))
-  const ends = shown.map((s) => ({ s, v: value(s.key, endAt), y: Y(value(s.key, endAt)) })).sort((p, q) => p.y - q.y)
+  const ends: { s: Series; v: number; y: number; goal?: boolean }[] = shown.map((s) => ({ s, v: value(s.key, endAt), y: Y(value(s.key, endAt)) }))
+  if (goal) {
+    const g = target(goal.key, endAt) ?? 0
+    ends.push({ s: goal, v: g, y: Y(g), goal: true })
+  }
+  ends.sort((p, q) => p.y - q.y)
   for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 30) ends[i].y = ends[i - 1].y + 30
   const overflow = ends.length ? ends[ends.length - 1].y - (T + ih - 4) : 0
   if (overflow > 0) for (const e of ends) e.y -= overflow
@@ -281,7 +360,8 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
     hover == null
       ? []
       : shown
-          .map((s) => ({ s, v: value(s.key, hover), y: Y(value(s.key, hover)) }))
+          .map((s) => ({ s, v: value(s.key, hover), y: Y(value(s.key, hover)), goal: false }))
+          .concat(goal ? [{ s: goal, v: target(goal.key, hover) ?? 0, y: Y(target(goal.key, hover) ?? 0), goal: true }] : [])
           .sort((p, q) => p.y - q.y)
   for (let i = 1; i < tags.length; i++) if (tags[i].y - tags[i - 1].y < 26) tags[i].y = tags[i - 1].y + 26
   const below = tags.length ? tags[tags.length - 1].y - (T + ih - 12) : 0
@@ -296,6 +376,46 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
     <section id="flow-chart" className={cx("flow flex min-h-0 flex-col rounded-xl border border-line bg-raise p-4", className)}>
       <header className="flex flex-wrap items-center gap-x-2 gap-y-2">
         <h2 className="text-sm font-medium text-ink">{t("chart_title")}</h2>
+        {stops.length > 0 && (
+          <Popover open={stopsOpen} onOpenChange={setStopsOpen}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className={cx(
+                  "inline-flex h-6 items-center gap-1.5 rounded-full px-2 text-xs transition-colors",
+                  stops.some((o) => o.ongoing) ? "bg-[var(--band)] text-[var(--red)]" : "text-mute hover:bg-grid hover:text-ink",
+                )}
+              >
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-[var(--red)]" />
+                {t("stops_count", { n: stops.length, m: stopMin })}
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-64 p-1">
+              <p className="px-2 pb-1 pt-1.5 text-xs text-faint">{t("stops_title")}</p>
+              <ul>
+                {stops.map((o, k) => (
+                  <li key={k}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const pad = Math.max(300, (o.to - o.from) * 0.6)
+                        setView(fit(o.from - pad, o.to + pad))
+                        setStopsOpen(false)
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-grid"
+                    >
+                      <span className="num text-ink">
+                        {clock(startMs + o.from * 1000, false)}–{o.ongoing ? t("stops_now") : clock(startMs + o.to * 1000, false)}
+                      </span>
+                      <span className="text-mute">{o.state === "slow" ? t("stops_slow") : t("outage")}</span>
+                      <span className="num ml-auto text-mute">{t("stops_min", { n: Math.max(1, Math.round((o.to - o.from) / 60)) })}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </PopoverContent>
+          </Popover>
+        )}
         <div className="ml-auto flex flex-wrap gap-1">
           <div role="group" aria-label={t("mode_label")} className={group}>
             {(["rate", "cum"] as const).map((m) => (
@@ -310,22 +430,28 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
       <div className="mt-3 flex flex-wrap gap-1">
         {all.map((s) => {
           const na = unavailable(s)
+          const lit = !na && (solo == null || solo === s.key)
           return (
             <button
               key={s.key}
               type="button"
-              aria-pressed={!off[s.key] && !na}
+              aria-pressed={solo === s.key}
               disabled={na}
-              title={na ? t("s_out_none") : undefined}
-              onClick={() => setOff((o) => ({ ...o, [s.key]: !o[s.key] }))}
-              className="inline-flex h-7 items-center gap-2 rounded-lg border border-line px-2 text-[13px] text-faint transition-colors hover:text-ink aria-pressed:text-ink disabled:cursor-default disabled:hover:text-faint"
+              title={na ? t("s_out_none") : solo === s.key ? t("solo_off") : t("solo_on")}
+              onClick={() => setSolo((k) => (k === s.key ? null : s.key))}
+              className={cx(
+                "inline-flex h-7 items-center gap-2 rounded-lg border px-2 text-[13px] transition-colors hover:text-ink disabled:cursor-default disabled:hover:text-faint",
+                solo === s.key ? "border-[var(--mute)] text-ink" : "border-line",
+                lit ? "text-ink" : "text-faint",
+              )}
             >
-              <i className="size-2 rounded-full bg-line" style={!off[s.key] && !na ? { background: s.color } : undefined} />
+              <i className="size-2 rounded-full bg-line" style={lit ? { background: s.color } : undefined} />
               {t(s.label)}
               {na && <span className="sr-only">{t("s_out_none")}</span>}
             </button>
           )
         })}
+        {goal && <GoalGap now={value(goal.key, endAt)} goal={target(goal.key, endAt) ?? 0} />}
         <span className="num ml-auto self-center text-xs text-faint">
           {from}–{to} · {t(mode === "rate" ? "unit_rate" : "unit_cum")}
         </span>
@@ -385,6 +511,9 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
               ))}
 
               <g clipPath="url(#flow-clip)">
+                {goal && goalLine && (
+                  <path d={goalLine} fill="none" stroke={goal.color} strokeOpacity={0.7} strokeWidth={1.5} strokeDasharray="5 4" />
+                )}
                 {paths.map(({ s, line }) => (
                   <path key={s.key} d={line} fill="none" stroke={s.color} strokeWidth={s.main ? 2 : 1.5} strokeLinejoin="round" strokeLinecap="round" />
                 ))}
@@ -392,13 +521,13 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
 
               {labels &&
                 hover == null &&
-                ends.map(({ s, v, y }) => (
-                  <g key={s.key}>
-                    <text x={L + iw + 10} y={(y - 2).toFixed(1)} className="num fill-[var(--ink)] text-[13px] font-medium">
+                ends.map(({ s, v, y, goal: isGoal }) => (
+                  <g key={s.key + (isGoal ? "-goal" : "")}>
+                    <text x={L + iw + 10} y={(y - 2).toFixed(1)} className={cx("num text-[13px] font-medium", isGoal ? "fill-[var(--mute)]" : "fill-[var(--ink)]")}>
                       {num(v)}
                     </text>
                     <text x={L + iw + 10} y={(y + 12).toFixed(1)} className="fill-[var(--faint)] text-[11px]">
-                      {t(s.label)}
+                      {isGoal ? t("goal") : t(s.label)}
                     </text>
                   </g>
                 ))}
@@ -424,14 +553,18 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
             >
               {clock(startMs + hover * 1000, withSec)}
             </span>
-            {tags.map(({ s, v, y }) => (
+            {tags.map(({ s, v, y, goal: isGoal }) => (
               <span
-                key={s.key}
+                key={s.key + (isGoal ? "-goal" : "")}
                 className="absolute flex w-[150px] -translate-y-1/2 items-center gap-1.5 rounded-md border border-line bg-raise px-2 py-1 text-xs shadow-[var(--tip-shadow)] dark:bg-grid"
                 style={{ left: tagLeft, top: y }}
               >
-                <i className="size-1.5 shrink-0 rounded-full" style={{ background: s.color }} />
-                <span className="truncate text-mute">{t(s.label)}</span>
+                {isGoal ? (
+                  <i className="h-0 w-2 shrink-0 border-t border-dashed" style={{ borderColor: s.color }} />
+                ) : (
+                  <i className="size-1.5 shrink-0 rounded-full" style={{ background: s.color }} />
+                )}
+                <span className="truncate text-mute">{isGoal ? t("goal") : t(s.label)}</span>
                 <b className="num ml-auto font-medium text-ink">{num(v)}</b>
               </span>
             ))}
@@ -601,5 +734,18 @@ function Overview({
         <rect key={i} x={x - 2} y={H / 2 - 7} width={4} height={14} rx={2} fill="var(--mute)" className="cursor-ew-resize" />
       ))}
     </svg>
+  )
+}
+
+/** How the line stands against its target at the right edge of the view. */
+function GoalGap({ now, goal }: { now: number; goal: number }) {
+  const { t } = useI18n()
+  if (goal <= 0) return null
+  const gap = Math.round(((now - goal) / goal) * 100)
+  const behind = gap < 0
+  return (
+    <span className={cx("num self-center px-1 text-xs", behind ? "text-[var(--red)]" : "text-mute")}>
+      {gap === 0 ? t("goal_even") : behind ? t("goal_behind", { n: -gap }) : t("goal_ahead", { n: gap })}
+    </span>
   )
 }

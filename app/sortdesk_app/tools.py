@@ -298,6 +298,25 @@ select
 
 BOARD_STAFF_SQL = "select role, planned_heads from kpi.planned_staff where until_ts = %(end)s"
 
+# the chart's targets, from plans known before the shift: the hourly forecast of parcels coming in,
+# which every stage has to keep up with, and the parcels promised to each truck planned to leave
+# during the shift, which is what should have gone out by each departure
+BOARD_PLAN_HOURS_SQL = """
+select forecast_hour as hour, parcels
+from kpi.volume_plan
+where forecast_hour + interval '1 hour' > %(start)s and forecast_hour < %(end)s
+order by forecast_hour
+"""
+
+BOARD_PLAN_TRUCKS_SQL = """
+select t.planned_departure, count(pp.parcel_id)::int as promised
+from kpi.truck t
+left join kpi.parcel_progress pp on pp.promised_trip_id = t.trip_id
+where t.planned_departure > %(start)s and t.planned_departure <= %(end)s
+group by t.trip_id, t.planned_departure
+order by t.planned_departure
+"""
+
 BOARD_OUTAGE_SQL = """
 select greatest(start_ts, %(start)s) as start, least(end_ts, %(as_of)s) as "end",
        end_ts > %(as_of)s as ongoing, state
@@ -322,6 +341,21 @@ class Outage(TypedDict):
     state: str
 
 
+class PlanHour(TypedDict):
+    hour: datetime
+    parcels: int
+
+
+class PlanTruck(TypedDict):
+    planned_departure: datetime
+    promised: int
+
+
+class Plan(TypedDict):
+    hours: list[PlanHour]
+    trucks: list[PlanTruck]
+
+
 class Board(TypedDict):
     flow: list[FlowPoint]
     forecast: int
@@ -331,6 +365,7 @@ class Board(TypedDict):
     planned_heads: dict[str, int]
     outages: list[Outage]
     ticks: dict[str, list[tuple[int, int]]]
+    plan: Plan
 
 
 def shift_board(conn: psycopg.Connection[Any], as_of: datetime, start: datetime, end: datetime) -> Board:
@@ -340,6 +375,8 @@ def shift_board(conn: psycopg.Connection[Any], as_of: datetime, start: datetime,
     received, sorted and dispatched since `start`, and parcels waiting to be sorted. `forecast` is
     what the plan expected to arrive by `as_of`; `due_out` the parcels promised to trucks planned to
     leave by then; `waiting_yesterday` the parcels waiting to be sorted 24 hours before `as_of`.
+    `plan` holds what the chart's targets are drawn from: the hourly forecast and each truck's
+    planned departure with the parcels promised to it.
     """
     if as_of.tzinfo is None:
         raise ValueError("as_of needs a time zone")
@@ -363,6 +400,10 @@ def shift_board(conn: psycopg.Connection[Any], as_of: datetime, start: datetime,
         staff = {r["role"]: r["planned_heads"] for r in cur.fetchall()}
         cur.execute(BOARD_OUTAGE_SQL, args)
         outages: list[Any] = cur.fetchall()
+        cur.execute(BOARD_PLAN_HOURS_SQL, args)
+        plan_hours: list[Any] = cur.fetchall()
+        cur.execute(BOARD_PLAN_TRUCKS_SQL, args)
+        plan_trucks: list[Any] = cur.fetchall()
         cur.execute(BOARD_TICKS_SQL, args)
         ticks: dict[str, list[tuple[int, int]]] = {k: [] for k in ("arrive", "unload", "induct", "sort", "depart")}
         for row in cur.fetchall():
@@ -392,4 +433,92 @@ def shift_board(conn: psycopg.Connection[Any], as_of: datetime, start: datetime,
         "planned_heads": staff,
         "outages": outages,
         "ticks": ticks,
+        "plan": {"hours": plan_hours, "trucks": plan_trucks},
     }
+
+
+# TODO(Narinthon): PLACEHOLDER KPI SQL, to be rewritten together with the dbt models.
+# Inbound trucks the desk cares about at `as_of`: those at a dock with parcels still on board, and
+# those due in the next two hours or overdue. A time after `as_of` is never shown: a truck that has
+# not arrived by then has no arrival time, and one not yet unloading has no unload start.
+INBOUND_SQL = """
+with t as (
+    select trip_id, origin_code, planned_arrival, dock, parcel_count,
+        case when actual_arrival <= %(as_of)s then actual_arrival end as arrived_at,
+        case when unload_start <= %(as_of)s then unload_start end as unload_start
+    from kpi.inbound_truck
+    where planned_arrival > %(as_of)s - interval '12 hours'
+      and planned_arrival <= %(as_of)s + make_interval(hours => %(hours)s)
+), off as (
+    select inbound_trip_id as trip_id, count(*)::int as unloaded
+    from kpi.parcel_progress
+    where inbound_trip_id in (select trip_id from t where arrived_at is not null)
+      and unloaded_at <= %(as_of)s
+    group by 1
+)
+select t.trip_id, t.origin_code, t.planned_arrival, t.arrived_at, t.dock, t.unload_start,
+       t.parcel_count, coalesce(off.unloaded, 0) as unloaded
+from t
+left join off using (trip_id)
+where (t.arrived_at is not null and coalesce(off.unloaded, 0) < t.parcel_count)
+   or t.arrived_at is null
+order by coalesce(t.arrived_at, t.planned_arrival)
+limit %(limit)s
+"""
+
+
+class InboundTruck(TypedDict):
+    trip_id: int
+    origin_code: str
+    planned_arrival: datetime
+    arrived_at: datetime | None
+    dock: str | None
+    unload_start: datetime | None
+    parcel_count: int
+    unloaded: int
+
+
+def inbound_trucks(
+    conn: psycopg.Connection[Any], as_of: datetime, hours: int = 2, limit: int = 8
+) -> list[InboundTruck]:
+    """Inbound trucks at a dock with parcels still on board, then those due within `hours`."""
+    if as_of.tzinfo is None:
+        raise ValueError("as_of needs a time zone")
+    with conn.cursor() as cur:
+        cur.execute(INBOUND_SQL, {"as_of": as_of, "hours": hours, "limit": limit})
+        return list(cur.fetchall())  # type: ignore[arg-type]
+
+
+# TODO(Narinthon): PLACEHOLDER KPI SQL, to be rewritten together with the dbt models.
+# Where each truck's last waiting parcel stands in the line to be sorted. Parcels go through
+# roughly in the order they reached the centre, so it is the number of parcels waiting that
+# arrived no later than that one (itself included). Ties: a whole inbound truck arrives at once.
+QUEUE_AHEAD_SQL = """
+with w as (
+    select promised_trip_id, arrived_at
+    from kpi.parcel_progress
+    where arrived_at <= %(as_of)s and arrived_at > %(as_of)s - interval '48 hours'
+      and (case when exception_at <= %(as_of)s
+                then sorted_at > exception_at and sorted_at <= %(as_of)s
+                else first_sorted_at <= %(as_of)s
+           end) is not true
+), last as (
+    select promised_trip_id as trip_id, max(arrived_at) as last_in
+    from w
+    where promised_trip_id = any(%(trips)s)
+    group by 1
+)
+select l.trip_id, (select count(*) from w where w.arrived_at <= l.last_in)::int as ahead
+from last l
+"""
+
+
+def queue_ahead(conn: psycopg.Connection[Any], as_of: datetime, trip_ids: list[int]) -> dict[int, int]:
+    """For each truck with parcels waiting, how many waiting parcels go through up to its last one."""
+    if as_of.tzinfo is None:
+        raise ValueError("as_of needs a time zone")
+    if not trip_ids:
+        return {}
+    with conn.cursor() as cur:
+        cur.execute(QUEUE_AHEAD_SQL, {"as_of": as_of, "trips": trip_ids})
+        return {r["trip_id"]: r["ahead"] for r in cur.fetchall()}

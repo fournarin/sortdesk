@@ -5,14 +5,16 @@
 // doors. Every number on it is real: people here against the staffing plan, parcels waiting at each
 // stage, the sorter's state from its outage log, and the cut-off times of the next trucks. The
 // trucks at the inbound doors are the latest arrivals whose parcels are still waiting to be
-// unloaded, first in first out; an outbound door is red for the truck most at risk, orange for one
-// to watch and green for the rest, as in the truck list. Belts, rollers and chutes are only the
+// unloaded, first in first out; an outbound door is red for a truck whose parcels won't be sorted
+// by its cut-off at the line's current pace, orange for a tight one and green for the rest, as in
+// the truck list. Belts, rollers and chutes are only the
 // drawing. As the card gets narrower the drawing drops detail (trucks, then the doors) and shrinks
 // its parts, rather than squeezing the text. Its height follows the window, so the desk fits one screen.
 import { useEffect, useRef, useState } from "react"
 import type { Overview } from "@/lib/api"
 import { hhmm, minutesBetween, num } from "@/lib/format"
 import { useI18n } from "@/lib/i18n"
+import { onTime, sortPace } from "@/lib/pace"
 import { cx } from "@/lib/utils"
 
 const H = "clamp(170px, calc(45dvh - 160px), 220px)" // on screen: shorter on a short window
@@ -145,10 +147,13 @@ export function FloorPlan({ data }: { data: Overview }) {
   const stop = data.board.outages.at(-1)
   const sorterNow = stop?.ongoing ? (stop.state === "slow" ? "slow" : "down") : "run"
 
-  // the next trucks by cut-off, for the outbound doors; the one most at risk is the first in data.trips
-  const topRisk = data.trips[0]?.trip_id
-  const worst = Math.max(1, ...data.trips.map((x) => x.waiting_sort))
-  const level = (x: (typeof data.trips)[number]) => (x.trip_id === topRisk ? "red" : x.waiting_sort >= worst * 0.7 ? "watch" : "good")
+  // the next trucks by cut-off, for the outbound doors, coloured as the truck list colours them:
+  // red when their parcels won't be sorted in time at the line's current pace
+  const pace = sortPace(data.board)
+  const level = (x: (typeof data.trips)[number]) => {
+    const s = onTime(x, pace, data.as_of, data.queue_ahead?.[x.trip_id]).state
+    return s === "late" || s === "stopped" ? "red" : s === "tight" || s === "short" ? "watch" : "good"
+  }
   const next = [...data.trips].sort((a, b) => a.cutoff.localeCompare(b.cutoff)).slice(0, 4)
 
   // the trucks still at the inbound doors: the latest arrivals that hold the parcels waiting to be unloaded
@@ -315,7 +320,7 @@ export function FloorPlan({ data }: { data: Overview }) {
     ;[0, 1, 2, 3].forEach((k) => {
       const y = 28 + k * 44
       const trip = next[k]
-      const red = trip?.trip_id === topRisk
+      const red = !!trip && level(trip) === "red"
       P.push(
         <g key={`out${k}`}>
           {trip && <title>{`${hhmm(trip.cutoff)} ${lang === "th" ? trip.hub_th : trip.hub_en}`}</title>}

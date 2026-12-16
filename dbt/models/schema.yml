@@ -24,6 +24,13 @@ models:
         data_tests: [not_null, unique]
       - name: cutoff
         data_tests: [not_null]
+  - name: inbound_truck
+    description: Placeholder. One row per inbound truck with its origin, planned and actual arrival, dock and parcel count.
+    columns:
+      - name: trip_id
+        data_tests: [not_null, unique]
+      - name: planned_arrival
+        data_tests: [not_null]
   - name: sorter_outage
     description: Placeholder. Each time the sorter was down or slow.
     columns:

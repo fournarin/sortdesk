@@ -23,6 +23,7 @@ with scans as (
 
 select
     p.parcel_id,
+    p.inbound_trip_id,
     p.dest_hub_id,
     p.promised_trip_id,
     s.arrived_at,
