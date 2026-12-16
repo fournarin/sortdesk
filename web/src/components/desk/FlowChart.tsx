@@ -1,14 +1,9 @@
 "use client"
 
-// The shift on one chart, read to the second. Two views: running totals (parcels in, sorted, loaded
-// out and waiting to be sorted) and rates (unloaded, onto the belt, sorted per minute or per
-// second). The detail follows the zoom: the whole shift is drawn minute by minute, and a few minutes
-// second by second. Point to read every line at that moment, drag to move along the shift, zoom with
-// the wheel, the + and − buttons or the keyboard. Sorter stops are shaded behind the lines.
-//
-// The look (smooth lines over soft gradient fills, a light glow, value tags on the pointer line)
-// follows the reference chart the user sent; the curve is monotone cubic interpolation
-// (Fritsch and Carlson, 1980), so a line never swings above or below the data it passes through.
+// The shift on one chart, minute by minute. Two views: the rate (parcels unloaded, put on the belt
+// and sorted in each minute), shown first, and running totals (parcels in, sorted, loaded out and
+// waiting to be sorted). Point, or use the arrow keys, to read every line at that minute; sorter
+// stops are shaded behind the lines. A plain line chart: straight segments, no fills, no glow.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { Board } from "@/lib/api"
 import { hhmm, num } from "@/lib/format"
@@ -31,9 +26,10 @@ const SERIES: Record<Mode, Series[]> = {
     { key: "rsort", label: "s_sorted", color: "var(--acc)", main: true },
   ],
 }
-const BUCKETS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600]
 const TICKS = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200]
 const MIN_SPAN = 60
+/** a point a minute; a wider bucket only when the chart is too narrow for that */
+const BUCKETS = [60, 120, 300, 600]
 
 /** A round step for about four grid lines up to `max`. */
 function niceStep(max: number) {
@@ -49,37 +45,8 @@ const clock = (ms: number, sec: boolean) => {
   return sec ? s : s.slice(0, 5)
 }
 
-/** Monotone cubic path through points sorted by x (Fritsch–Carlson tangents). */
-function curve(p: [number, number][]) {
-  const n = p.length
-  if (n < 2) return n ? `M${p[0][0]},${p[0][1]}` : ""
-  const d: number[] = []
-  const m: number[] = []
-  for (let i = 0; i < n - 1; i++) d.push((p[i + 1][1] - p[i][1]) / (p[i + 1][0] - p[i][0] || 1))
-  m.push(d[0])
-  for (let i = 1; i < n - 1; i++) m.push(d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2)
-  m.push(d[n - 2])
-  for (let i = 0; i < n - 1; i++) {
-    if (d[i] === 0) {
-      m[i] = m[i + 1] = 0
-      continue
-    }
-    const a = m[i] / d[i]
-    const b = m[i + 1] / d[i]
-    const h = a * a + b * b
-    if (h > 9) {
-      const t = 3 / Math.sqrt(h)
-      m[i] = t * a * d[i]
-      m[i + 1] = t * b * d[i]
-    }
-  }
-  let s = `M${p[0][0].toFixed(1)},${p[0][1].toFixed(1)}`
-  for (let i = 0; i < n - 1; i++) {
-    const dx = (p[i + 1][0] - p[i][0]) / 3
-    s += `C${(p[i][0] + dx).toFixed(1)},${(p[i][1] + m[i] * dx).toFixed(1)} ${(p[i + 1][0] - dx).toFixed(1)},${(p[i + 1][1] - m[i + 1] * dx).toFixed(1)} ${p[i + 1][0].toFixed(1)},${p[i + 1][1].toFixed(1)}`
-  }
-  return s
-}
+/** Straight segments through the points, in order. */
+const polyline = (p: [number, number][]) => p.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join("")
 
 export function FlowChart({ board, className }: { board: Board; className?: string }) {
   const { t } = useI18n()
@@ -101,17 +68,14 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
   const w0 = flow[0]?.waiting ?? 0
   const noOut = cum.depart[S] === 0
 
-  const [mode, setMode] = useState<Mode>("cum")
+  const [mode, setMode] = useState<Mode>("rate")
   const [off, setOff] = useState<Partial<Record<SKey, boolean>>>({})
-  const [view, setView] = useState<[number, number]>([0, S])
   const [hov, setHov] = useState<number | null>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
-  const drag = useRef<{ x: number; v: [number, number]; moved: boolean } | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const svg = useRef<SVGSVGElement>(null)
 
   useEffect(() => {
-    setView([0, S])
     setHov(null)
   }, [S, startMs])
 
@@ -123,21 +87,6 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
     return () => watch.disconnect()
   }, [])
 
-  const setRange = useCallback(
-    (a: number, b: number) => {
-      if (b - a < MIN_SPAN) {
-        const c = (a + b) / 2
-        a = c - MIN_SPAN / 2
-        b = c + MIN_SPAN / 2
-      }
-      if (b - a > S) [a, b] = [0, S]
-      if (a < 0) [a, b] = [0, b - a]
-      if (b > S) [a, b] = [a - (b - S), S]
-      setView([Math.max(0, a), Math.min(S, b)])
-    },
-    [S],
-  )
-
   const W = size.w
   const H = size.h
   const labels = W > 420
@@ -147,20 +96,12 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
   const B = 26
   const iw = Math.max(1, W - L - R)
   const ih = Math.max(1, H - T - B)
-  const v1 = Math.min(view[1], S)
-  const v0 = Math.max(0, Math.min(view[0], v1 - MIN_SPAN))
+  const v0 = 0
+  const v1 = S
   const span = v1 - v0
-  // about one point every two pixels: a minute a point for the whole shift, a second when close in
-  const bucket = BUCKETS.find((b) => span / b <= iw / 2) ?? 600
-  const withSec = bucket < 60 || span <= 15 * 60
-
-  const zoom = useCallback(
-    (k: number, centre?: number) => {
-      const c = centre ?? (v0 + v1) / 2
-      setRange(c - (c - v0) * k, c + (v1 - c) * k)
-    },
-    [v0, v1, setRange],
-  )
+  // a point a minute, unless that would put more than one point on every pixel and a half
+  const bucket = BUCKETS.find((b) => span / b <= iw / 1.5) ?? 600
+  const withSec = false
 
   const value = useCallback(
     (key: SKey, sec: number) => {
@@ -218,29 +159,12 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
     () =>
       shown.map((s) => {
         const pts = times.map((x) => [X(x), Y(value(s.key, x))] as [number, number])
-        const line = curve(pts)
-        const area = pts.length ? `${line}L${pts[pts.length - 1][0].toFixed(1)},${T + ih}L${pts[0][0].toFixed(1)},${T + ih}Z` : ""
-        return { s, line, area }
+        return { s, line: polyline(pts) }
       }),
     // X and Y follow from these
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [shown, times, value, v0, span, iw, ih, top],
   )
-
-  const wheel = useRef<(e: WheelEvent) => void>(() => {})
-  wheel.current = (e: WheelEvent) => {
-    e.preventDefault()
-    const r = svg.current!.getBoundingClientRect()
-    const f = (e.clientX - r.left - L) / iw
-    zoom(e.deltaY > 0 ? 1.25 : 1 / 1.25, v0 + f * span)
-  }
-  useEffect(() => {
-    const el = svg.current
-    if (!el) return
-    const on = (e: WheelEvent) => wheel.current(e)
-    el.addEventListener("wheel", on, { passive: false })
-    return () => el.removeEventListener("wheel", on)
-  }, [])
 
   if (!flow.length) return null
 
@@ -251,31 +175,12 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
     return v0 + ((clientX - r.left - L) / iw) * span
   }
 
-  const down = (e: React.PointerEvent) => {
-    drag.current = { x: e.clientX, v: [v0, v1], moved: false }
-    ;(e.target as Element).setPointerCapture?.(e.pointerId)
-  }
-  const move = (e: React.PointerEvent) => {
-    const d = drag.current
-    if (d && Math.abs(e.clientX - d.x) > 3) {
-      d.moved = true
-      const by = ((e.clientX - d.x) / iw) * (d.v[1] - d.v[0])
-      setRange(d.v[0] - by, d.v[1] - by)
-      setHov(null)
-      return
-    }
-    setHov(snap(secAt(e.clientX)))
-  }
-  const up = () => {
-    drag.current = null
-  }
+  const move = (e: React.PointerEvent) => setHov(snap(secAt(e.clientX)))
 
   const key = (e: React.KeyboardEvent) => {
     const here = hover ?? snap(v1)
     if (e.key === "ArrowLeft") setHov(Math.max(snap(v0), here - bucket))
     else if (e.key === "ArrowRight") setHov(Math.min(S, here + bucket))
-    else if (e.key === "+" || e.key === "=") zoom(1 / 1.5)
-    else if (e.key === "-") zoom(1.5)
     else if (e.key === "Escape") setHov(null)
     else return
     e.preventDefault()
@@ -297,10 +202,6 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
   const overflow = ends.length ? ends[ends.length - 1].y - (T + ih - 4) : 0
   if (overflow > 0) for (const e of ends) e.y -= overflow
 
-  const res = bucket < 60 ? t("res_sec", { n: bucket }) : t("res_min", { n: bucket / 60 })
-  const isAll = v0 <= 0.5 && v1 >= S - 0.5
-  const isHour = Math.abs(v1 - S) < 1 && Math.abs(v0 - Math.max(0, S - 3600)) < 1
-  const is10 = Math.abs(v1 - S) < 1 && Math.abs(v0 - Math.max(0, S - 600)) < 1
   const from = clock(startMs + v0 * 1000, withSec)
   const to = clock(startMs + v1 * 1000, withSec)
 
@@ -324,33 +225,13 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
     <section id="flow-chart" className={cx("flow flex min-h-0 flex-col rounded-xl border border-line bg-raise p-4", className)}>
       <header className="flex flex-wrap items-center gap-x-2 gap-y-2">
         <h2 className="text-sm font-medium text-ink">{t("chart_title")}</h2>
-        <span className="flow-sub num text-[13px] text-faint">{mode === "cum" ? t("sub_cum", { res }) : t("sub_rate", { res })}</span>
         <div className="ml-auto flex flex-wrap gap-1">
           <div role="group" aria-label={t("mode_label")} className={group}>
-            {(["cum", "rate"] as const).map((m) => (
+            {(["rate", "cum"] as const).map((m) => (
               <button key={m} type="button" className={seg} aria-pressed={mode === m} onClick={() => setMode(m)}>
                 {t(m === "cum" ? "mode_cum" : "mode_rate")}
               </button>
             ))}
-          </div>
-          <div role="group" aria-label={t("zoom_label")} className={group}>
-            <button type="button" className={seg} aria-pressed={is10} onClick={() => setRange(S - 600, S)}>
-              {t("range_10m")}
-            </button>
-            <button type="button" className={seg} aria-pressed={isHour} onClick={() => setRange(S - 3600, S)} disabled={S < 3600}>
-              {t("range_hour")}
-            </button>
-            <button type="button" className={seg} aria-pressed={isAll} onClick={() => setRange(0, S)}>
-              {t("range_all")}
-            </button>
-          </div>
-          <div className={group}>
-            <button type="button" className={cx(seg, "w-7 px-0")} aria-label={t("zoom_in")} title={t("zoom_in")} onClick={() => zoom(1 / 1.5)} disabled={span <= MIN_SPAN + 0.5}>
-              ＋
-            </button>
-            <button type="button" className={cx(seg, "w-7 px-0")} aria-label={t("zoom_out")} title={t("zoom_out")} onClick={() => zoom(1.5)} disabled={isAll}>
-              －
-            </button>
           </div>
         </div>
       </header>
@@ -368,12 +249,13 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
               onClick={() => setOff((o) => ({ ...o, [s.key]: !o[s.key] }))}
               className="inline-flex h-7 items-center gap-2 rounded-lg border border-line px-2 text-[13px] text-faint transition-colors hover:text-ink aria-pressed:text-ink disabled:cursor-default disabled:hover:text-faint"
             >
-              <i className="size-2 rounded-full bg-line" style={!off[s.key] && !na ? { background: s.color, boxShadow: `0 0 6px ${s.color}` } : undefined} />
+              <i className="size-2 rounded-full bg-line" style={!off[s.key] && !na ? { background: s.color } : undefined} />
               {t(s.label)}
               {na && <span className="sr-only">{t("s_out_none")}</span>}
             </button>
           )
         })}
+        <span className="num ml-auto self-center text-xs text-faint">{t(mode === "rate" ? "unit_rate" : "unit_cum")}</span>
       </div>
 
       <div ref={box} className="relative mt-2 min-h-[240px] flex-1">
@@ -381,19 +263,14 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
           ref={svg}
           className={cx(
             "absolute inset-0 h-full w-full touch-none rounded outline-none focus-visible:ring-2 focus-visible:ring-[var(--acc)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--raise)]",
-            drag.current?.moved ? "cursor-grabbing" : "cursor-crosshair",
+            "cursor-crosshair",
           )}
           role="img"
           tabIndex={0}
           aria-label={t("chart_label", { from, to })}
           aria-describedby="flow-hint"
-          onPointerDown={down}
           onPointerMove={move}
-          onPointerUp={up}
-          onPointerCancel={up}
-          onPointerLeave={() => {
-            if (!drag.current) setHov(null)
-          }}
+          onPointerLeave={() => setHov(null)}
           onKeyDown={key}
           onBlur={() => setHov(null)}
         >
@@ -403,15 +280,6 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
                 <clipPath id="flow-clip">
                   <rect x={L} y={0} width={iw} height={T + ih + 1} />
                 </clipPath>
-                {shown.map((s) => (
-                  <linearGradient key={s.key} id={`flow-fill-${s.key}`} x1="0" x2="0" y1="0" y2="1">
-                    <stop offset="0%" stopColor={s.color} style={{ stopOpacity: s.main ? "var(--area-main)" : "var(--area)" }} />
-                    <stop offset="100%" stopColor={s.color} stopOpacity={0} />
-                  </linearGradient>
-                ))}
-                <filter id="flow-glow" x="-5%" y="-20%" width="110%" height="140%">
-                  <feGaussianBlur stdDeviation="3.5" />
-                </filter>
               </defs>
 
               {Array.from({ length: Math.round(top / step) + 1 }, (_, k) => k * step).map((v) => (
@@ -440,14 +308,8 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
               ))}
 
               <g clipPath="url(#flow-clip)">
-                {paths.map(({ s, area }) => (
-                  <path key={s.key} d={area} fill={`url(#flow-fill-${s.key})`} />
-                ))}
                 {paths.map(({ s, line }) => (
-                  <path key={s.key} d={line} fill="none" stroke={s.color} strokeWidth={s.main ? 5 : 4} filter="url(#flow-glow)" style={{ opacity: "var(--glow)" }} />
-                ))}
-                {paths.map(({ s, line }) => (
-                  <path key={s.key} d={line} fill="none" stroke={s.color} strokeWidth={s.main ? 2.2 : 1.6} strokeLinejoin="round" strokeLinecap="round" />
+                  <path key={s.key} d={line} fill="none" stroke={s.color} strokeWidth={s.main ? 2 : 1.5} strokeLinejoin="round" strokeLinecap="round" />
                 ))}
               </g>
 
@@ -469,7 +331,6 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
                   <line x1={hx} x2={hx} y1={T} y2={T + ih} stroke="var(--mute)" strokeDasharray="3 3" />
                   {shown.map((s) => (
                     <g key={s.key}>
-                      <circle cx={hx} cy={Y(value(s.key, hover))} r={7} fill={s.color} opacity={0.18} />
                       <circle cx={hx} cy={Y(value(s.key, hover))} r={3.5} fill="var(--raise)" stroke={s.color} strokeWidth={2} />
                     </g>
                   ))}
@@ -501,7 +362,7 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
         )}
       </div>
       <p id="flow-hint" className="sr-only">
-        {t("chart_hint")} {t("drag_hint")}
+        {t("chart_hint")}
       </p>
       <table className="sr-only">
         <caption>{t("chart_title")}</caption>

@@ -25,7 +25,6 @@ export function TruckList({ trips, late, asOf, className }: { trips: Trip[]; lat
     <section id="trips" className={cx("trucks flex min-h-0 flex-col rounded-xl border border-line bg-raise p-4", className)}>
       <header className="flex flex-wrap items-baseline gap-x-2">
         <h2 className="text-sm font-medium text-ink">{t("trucks_next")}</h2>
-        <span className="text-[13px] text-faint">{t("trucks_sub")}</span>
         <span
           className={cx(
             "late-badge ml-auto inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs",
@@ -47,14 +46,14 @@ export function TruckList({ trips, late, asOf, className }: { trips: Trip[]; lat
       {rows.length === 0 ? (
         <p className="py-6 text-[13px] text-mute">{t("no_truck")}</p>
       ) : (
-        <ul className="mt-3 flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <ul className="mt-2 flex min-h-0 flex-1 flex-col overflow-y-auto">
           {rows.map((x) => {
             const lv = level(x)
             const share = x.promised ? x.sorted / x.promised : 0
             const hub = lang === "th" ? x.hub_th : x.hub_en
             const left = minutesBetween(asOf, x.cutoff)
             return (
-              <li key={x.trip_id} className="truck-row border-t border-line py-2.5 text-[13px] first:border-t-0">
+              <li key={x.trip_id} className="truck-row border-t border-line py-2 text-[13px] first:border-t-0">
                 <span className="flex flex-col leading-tight">
                   <span className={cx("num font-medium", lv === "top" ? "text-[var(--red)]" : "text-ink")}>{hhmm(x.cutoff)}</span>
                   <span className={cx("num text-[11px]", left <= 30 ? "text-[var(--acc-ink)]" : "text-faint")}>
@@ -71,7 +70,7 @@ export function TruckList({ trips, late, asOf, className }: { trips: Trip[]; lat
                 <span
                   className="truck-bar block h-1.5 overflow-hidden rounded-full bg-grid"
                   role="meter"
-                  aria-label={`${hub} ${t("trucks_sub")}`}
+                  aria-label={hub}
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-valuenow={Math.round(share * 100)}

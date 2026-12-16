@@ -1,18 +1,21 @@
 "use client"
 
-// The sort line seen from above, drawn small: doors, unloading, the induct belt running into the
-// sorter loop, manual sort under it, loading, and the doors of the next trucks. Every number on it is
-// real: people here against the staffing plan, parcels waiting at each stage, the sorter's state
-// from its outage log, and the cut-off times of the next trucks. Belts, rollers and chutes are only
-// the drawing. As the card gets narrower the drawing drops detail (trucks, then the doors) and
-// shrinks its parts, rather than squeezing the text.
+// The sort line seen from above, drawn small: trucks at the inbound doors, unloading, the induct belt
+// running into the sorter loop, manual sort under it, loading, and the next trucks at the outbound
+// doors. Every number on it is real: people here against the staffing plan, parcels waiting at each
+// stage, the sorter's state from its outage log, and the cut-off times of the next trucks. The
+// trucks at the inbound doors are the latest arrivals whose parcels are still waiting to be
+// unloaded, first in first out; an outbound door is red for the truck most at risk, orange for one
+// to watch and green for the rest, as in the truck list. Belts, rollers and chutes are only the
+// drawing. As the card gets narrower the drawing drops detail (trucks, then the doors) and shrinks
+// its parts, rather than squeezing the text. Its height follows the window, so the desk fits one screen.
 import { useEffect, useRef, useState } from "react"
 import type { Overview } from "@/lib/api"
 import { hhmm, minutesBetween, num } from "@/lib/format"
 import { useI18n } from "@/lib/i18n"
 import { cx } from "@/lib/utils"
 
-const H = 220 // px on screen
+const H = "clamp(170px, calc(45dvh - 160px), 220px)" // on screen: shorter on a short window
 const VH = 204 // the drawing's own height
 const MIN_PX = 560 // narrower than this the drawing scrolls sideways inside its card
 
@@ -27,11 +30,12 @@ const TIERS: Tier[] = [
   { outT: false, noDoors: false, m: { uw: 92, L: 150, sw: 200, g: 18, lw: 96 } },
   { outT: false, noDoors: true, m: { uw: 80, L: 128, sw: 184, g: 14, lw: 88 } },
 ]
+const IN_T = 40 // room for the trucks at the inbound doors
 const MAX: Parts = { uw: 190, L: 560, sw: 340, g: 80, lw: 190 }
 const SHARE: Parts = { uw: 0.15, L: 0.45, sw: 0.15, g: 0.1, lw: 0.15 }
 const need = (o: Tier) => {
   const m = o.m
-  return o.noDoors ? 4 + m.uw + 10 + m.L + m.sw + m.g + m.lw + 4 : 54 + m.uw + 10 + m.L + m.sw + m.g + m.lw + 16 + (o.outT ? 82 : 58)
+  return o.noDoors ? 4 + m.uw + 10 + m.L + m.sw + m.g + m.lw + 4 : 54 + (o.outT ? IN_T : 0) + m.uw + 10 + m.L + m.sw + m.g + m.lw + 16 + (o.outT ? 82 : 58)
 }
 
 /** The richest tier that fits, with the spare width shared out (each part up to its own maximum). */
@@ -78,13 +82,14 @@ function People({ x, y, have, plan, cols, gap = 17, cap = 16 }: { x: number; y: 
   )
 }
 
-function Truck({ x, cy, red }: { x: number; cy: number; red?: boolean }) {
+function Truck({ x, cy, tone, flip }: { x: number; cy: number; tone?: "red" | "watch" | "good"; flip?: boolean }) {
   // top-down, backed onto a door on its left: trailer at the door, cab beyond, wheels showing at the sides
   const tl = 26, th = 16, cw = 9, ch = 14
   const cx0 = x + tl + 2
   const wheels = [x + 3, x + 8, cx0 + 2.5]
   return (
-    <g className="truck" style={{ fill: red ? "var(--red)" : "var(--faint)", opacity: red ? 0.8 : 0.55 }}>
+    // flipped, it backs onto a door on its right instead: mirrored about x
+    <g className="truck" transform={flip ? `translate(${r(2 * x)} 0) scale(-1 1)` : undefined} style={{ fill: tone ? `var(--${tone === "watch" ? "acc" : tone})` : "var(--faint)", opacity: tone ? 0.8 : 0.55 }}>
       {wheels.map((wx, i) => {
         const h = i < 2 ? th : ch
         return <rect key={i} x={r(wx)} y={r(cy - h / 2 - 1.6)} width={4} height={r(h + 3.2)} rx={1} style={{ fill: "var(--ink)", opacity: 0.55 }} />
@@ -106,16 +111,16 @@ const textWidth = (s: string) => s.length * 6.4
 export function FloorPlan({ data }: { data: Overview }) {
   const { t, lang } = useI18n()
   const box = useRef<HTMLDivElement>(null)
-  const [px, setPx] = useState(0)
+  const [px, setPx] = useState({ w: 0, h: 0 })
   useEffect(() => {
     const el = box.current
     if (!el) return
-    const watch = new ResizeObserver(() => setPx(el.clientWidth))
+    const watch = new ResizeObserver(() => setPx({ w: el.clientWidth, h: el.clientHeight }))
     watch.observe(el)
     return () => watch.disconnect()
   }, [])
 
-  const W = (Math.max(px || 900, MIN_PX) * VH) / H
+  const W = (Math.max(px.w || 900, MIN_PX) * VH) / (px.h || 220)
   const { o, v } = layout(W)
 
   const { queues } = data.summary
@@ -142,18 +147,41 @@ export function FloorPlan({ data }: { data: Overview }) {
 
   // the next trucks by cut-off, for the outbound doors; the one most at risk is the first in data.trips
   const topRisk = data.trips[0]?.trip_id
+  const worst = Math.max(1, ...data.trips.map((x) => x.waiting_sort))
+  const level = (x: (typeof data.trips)[number]) => (x.trip_id === topRisk ? "red" : x.waiting_sort >= worst * 0.7 ? "watch" : "good")
   const next = [...data.trips].sort((a, b) => a.cutoff.localeCompare(b.cutoff)).slice(0, 4)
+
+  // the trucks still at the inbound doors: the latest arrivals that hold the parcels waiting to be unloaded
+  const startMs = data.board.flow.length ? new Date(data.board.flow[0].at).getTime() : 0
+  const atDoor: number[] = []
+  let held = 0
+  for (const [sec, n] of [...(data.board.ticks?.arrive ?? [])].sort((a, b) => b[0] - a[0])) {
+    if (held >= (queues.unload ?? 0) || atDoor.length === 4) break
+    atDoor.unshift(sec)
+    held += n
+  }
 
   const P: React.ReactNode[] = []
   const left = 4
-  const ux = o.noDoors ? 4 : 58
+  const inOff = o.outT ? IN_T : 0
+  const ux = o.noDoors ? 4 : 58 + inOff
   const uw = r(v.uw)
 
   if (!o.noDoors) {
     P.push(
       <text key="in-cap" className="cap" x={14} y={16}>{t("plan_in_doors")}</text>,
-      ...[0, 1, 2, 3].map((k) => <rect key={`in${k}`} className="door" x={14} y={28 + k * 44} width={8} height={34} rx={2} />),
-      <Arrow key="in-arrow" x1={22} x2={ux} y={111} />,
+      ...[0, 1, 2, 3].map((k) => {
+        const y = 28 + k * 44
+        const sec = atDoor[k]
+        return (
+          <g key={`in${k}`}>
+            {sec != null && <title>{t("plan_arrived", { at: hhmm(new Date(startMs + sec * 1000).toISOString()) })}</title>}
+            <rect className="door" x={14 + inOff} y={y} width={8} height={34} rx={2} />
+            {o.outT && sec != null && <Truck x={14 + inOff - 2} cy={y + 17} flip />}
+          </g>
+        )
+      }),
+      <Arrow key="in-arrow" x1={22 + inOff} x2={ux} y={111} />,
     )
   }
 
@@ -291,13 +319,13 @@ export function FloorPlan({ data }: { data: Overview }) {
       P.push(
         <g key={`out${k}`}>
           {trip && <title>{`${hhmm(trip.cutoff)} ${lang === "th" ? trip.hub_th : trip.hub_en}`}</title>}
-          <rect className={cx("door", red && "red")} x={ox} y={y} width={8} height={34} rx={2} />
+          <rect className={cx("door", trip && level(trip))} x={ox} y={y} width={8} height={34} rx={2} />
           {trip && (
             <text className={cx("zq num", red && "red")} x={r(ox + 14)} y={y + 21}>
               {hhmm(trip.cutoff)}
             </text>
           )}
-          {o.outT && trip && <Truck x={r(ox + 46)} cy={y + 17} red={red} />}
+          {o.outT && trip && <Truck x={r(ox + 46)} cy={y + 17} tone={level(trip)} />}
         </g>,
       )
     })
@@ -305,12 +333,12 @@ export function FloorPlan({ data }: { data: Overview }) {
   const right = o.noDoors ? lx + lw + 4 : ox + (o.outT ? 86 : 58)
 
   return (
-    <div ref={box} className="plan overflow-x-auto">
+    <div ref={box} className="plan overflow-x-auto" style={{ height: H }}>
       <svg
         viewBox={`${left} 0 ${r(right - left)} ${VH}`}
         preserveAspectRatio="xMidYMid meet"
-        style={{ height: H, minWidth: MIN_PX }}
-        className="block w-full"
+        style={{ minWidth: MIN_PX }}
+        className="block h-full w-full"
         role="img"
         aria-label={t("plan_title")}
       >

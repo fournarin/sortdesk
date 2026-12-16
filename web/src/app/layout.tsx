@@ -14,10 +14,10 @@ const thai = Noto_Sans_Thai({ subsets: ["thai", "latin"], display: "swap", varia
 
 export const metadata: Metadata = {
   title: "sortdesk",
-  description: "Sort center shift desk, simulated data",
+  description: "Sort center shift desk",
   openGraph: {
     title: "sortdesk",
-    description: "Know which truck will miss, why, and who to move. All data is simulated.",
+    description: "Know which truck will miss, why, and who to move.",
   },
 }
 

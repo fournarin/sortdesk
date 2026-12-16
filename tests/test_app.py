@@ -111,7 +111,7 @@ def decide(client, thread_id, approve):
 def test_asking_queues_nothing_and_offers_a_draft(client):
     a = ask(client)
     assert a["simulated"] is True
-    assert a["draft"].startswith("[ข้อมูลจำลอง]")
+    assert a["draft"].startswith("ณ ")
     assert "812" in a["draft"]
     assert "queued" not in client.seen
 
@@ -172,7 +172,7 @@ BEHIND = {"unload": 0, "induct": 7000, "manual_sort": 0}
 def test_a_suggested_move_waits_for_the_lead(client, monkeypatch):
     s = suggest(client, monkeypatch, BEHIND)
     assert s["queues"] == BEHIND and s["heads"]["induct"] == 3
-    assert s["draft"].startswith("[ข้อมูลจำลอง]")
+    assert "ข้อมูลจำลอง" not in s["draft"]
     assert "คัดมือ 1 คน" in s["draft"] and "ป้อนสายพาน" in s["draft"]
     assert "queued" not in client.seen
 

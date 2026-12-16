@@ -176,8 +176,7 @@ def _truck_line(t: LateTruck) -> str:
 def _text(s: Summary, partial: bool) -> str:
     lines = [
         f"สรุปกะ {_hhmm(s['shift_start'])}–{_hhmm(s['shift_end'])}"
-        + (f" (นับถึง {_hhmm(s['as_of'])} กะยังไม่จบ)" if partial else "")
-        + " · ข้อมูลจำลอง",
+        + (f" (นับถึง {_hhmm(s['as_of'])} กะยังไม่จบ)" if partial else ""),
         f"เข้า {s['received']:,} ชิ้น ออก {s['dispatched']:,} ชิ้น ค้างในศูนย์ {s['backlog']:,} ชิ้น"
         f" (รอขนลง {s['queues']['unload']:,} รอป้อนสายพาน {s['queues']['induct']:,}"
         f" รอคัดมือ {s['queues']['manual_sort']:,})",

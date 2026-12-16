@@ -44,7 +44,6 @@ from .tools import SOURCE, TripRisk
 
 BANGKOK = ZoneInfo("Asia/Bangkok")
 ANSWER_SECONDS = 30
-SIMULATED_TAG = "[ข้อมูลจำลอง]"
 ROLE_TH = {"unload": "ขนลง", "induct": "ป้อนสายพาน", "manual_sort": "คัดมือ"}
 MOVES_SOURCE = "kpi.parcel_progress, kpi.staff_on_shift, kpi.confirmed_move"
 
@@ -135,7 +134,7 @@ def draft_message(as_of: datetime, trips: list[TripRisk]) -> str | None:
         return None
     top = trips[0]
     return (
-        f"{SIMULATED_TAG} ณ {_hhmm(as_of)} รถไป{top['hub_th']} ตัดรอบ {_hhmm(top['cutoff'])} "
+        f"ณ {_hhmm(as_of)} รถไป{top['hub_th']} ตัดรอบ {_hhmm(top['cutoff'])} "
         f"ยังรอคัด {top['waiting_sort']:,} ชิ้น ขอให้ทีมคัดเร่งของเที่ยวนี้"
     )
 
@@ -314,7 +313,7 @@ def _compose_moves(state: State) -> State:
         text = _moves_text(when, moves, still_behind(queues, heads, moves))
     if confirmed:
         text += f" · นับการย้ายที่ยืนยันแล้ว: {_list_moves(confirmed)}"
-    draft = f"{SIMULATED_TAG} {when} ขอให้{_describe_moves(moves)}" if moves else None
+    draft = f"{when} ขอให้{_describe_moves(moves)}" if moves else None
     result: MovesAnswer = {
         "as_of": as_of.astimezone(BANGKOK).isoformat(),
         "text": text,

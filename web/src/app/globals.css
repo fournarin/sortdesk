@@ -156,6 +156,12 @@
   .plan .door {
     fill: var(--grid);
   }
+  .plan .door.good {
+    fill: var(--good);
+  }
+  .plan .door.watch {
+    fill: var(--acc);
+  }
   .plan .door.red {
     fill: var(--red);
   }

@@ -52,7 +52,7 @@ def test_a_late_truck_without_a_cause_in_the_data_says_so():
         "simulated": True,
     }
     text = summary._text(base, partial=False)
-    assert "ข้อมูลจำลอง" in text and "ยังไม่ออก" in text and "ข้อมูลที่มีไม่ได้บอกสาเหตุ" in text
+    assert "ข้อมูลจำลอง" not in text and "ยังไม่ออก" in text and "ข้อมูลที่มีไม่ได้บอกสาเหตุ" in text
     assert "ไม่มีการยืนยันย้ายคนในกะนี้" in text
 
 
@@ -196,10 +196,10 @@ def test_confirmed_moves_are_listed_for_their_own_shift_only(conn, clean_up_move
 
 
 @pytest.mark.db
-def test_the_page_can_ask_for_a_summary_and_it_says_the_data_is_simulated(clean_up_moves):
+def test_the_page_can_ask_for_a_summary(clean_up_moves):
     client = TestClient(api.app)
     got = client.get("/api/summary", params={"as_of": "2026-12-01T23:00"}).json()  # no zone: Bangkok time
-    assert got["simulated"] is True and "ข้อมูลจำลอง" in got["text"]
+    assert got["simulated"] is True and got["text"].startswith("สรุปกะ 15:00–23:00")
     assert got["shift_start"].startswith("2026-12-01T15:00:00+07:00")
     assert {"kpi.truck", "kpi.confirmed_move", "kpi.parcel_progress"} <= set(got["sources"])
 

@@ -64,7 +64,7 @@ export function DeskKpis({ data }: { data: Overview | null }) {
   const list = data ? cards(data) : null
   return (
     <section aria-label="KPI" id="cards" className="transition-opacity">
-      <dl className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {(list ?? Array.from({ length: 4 }, () => null)).map((c, i) => (
           <div key={c?.key ?? i} className="kpi min-w-0 rounded-xl border border-line bg-raise px-4 py-3">
             {c ? (

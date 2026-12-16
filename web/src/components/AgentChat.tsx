@@ -1,22 +1,21 @@
 "use client"
 
-// The assistant, in sessions the way Claude and Cursor keep them: each session is one conversation,
-// shown as a tab in the title bar, kept in this browser so a reload does not lose it. Besides free
-// questions, two actions do what the old pages did: "ย้ายคน" asks for a staffing plan and shows it with
-// the confirm button, and "สรุปกะ" writes the end-of-shift summary into the conversation.
-import { ArrowRightLeft, ArrowUp, FileText } from "lucide-react"
+// The assistant, in sessions the way Claude keeps them: each session is one conversation, picked from
+// the panel's title (past sessions, a new one), kept in this browser so a reload does not lose it.
+// The chat starts empty. A question about moving people gets the staffing plan with its confirm
+// button, and one asking for a summary gets the end-of-shift summary; anything else is a free question.
+import { ArrowUp, ChevronDown, Plus, X } from "lucide-react"
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react"
 import { Approval } from "@/components/Approval"
-import { DemoScene } from "@/components/DemoScene"
-import { InfoTip } from "@/components/InfoTip"
 import { Mascot } from "@/components/Mascot"
 import { MovesDiagram } from "@/components/MovesDiagram"
 import { OUTBOX_CHANGED } from "@/components/Outbox"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/Popover"
 import { api, type Answer, type Moves, type Summary } from "@/lib/api"
 import { useAsOf } from "@/lib/as-of"
 import { hhmm, num } from "@/lib/format"
 import { useI18n, type Key } from "@/lib/i18n"
-import { cx } from "@/lib/utils"
+import { cx, focusRing } from "@/lib/utils"
 
 type Kind = "ask" | "moves" | "summary"
 type Turn = {
@@ -31,7 +30,7 @@ type Turn = {
   /** what the lead decided on the draft, once they have */
   decided?: string
 }
-export type Session = { id: string; title: string; kind: Kind; turns: Turn[] }
+export type Session = { id: string; title: string; kind: Kind; turns: Turn[]; at?: number }
 
 type Agent = {
   sessions: Session[]
@@ -44,6 +43,9 @@ type Agent = {
   decide: (turnId: string, message: string) => void
 }
 const AgentContext = createContext<Agent | null>(null)
+
+const intent = (q: string): Kind =>
+  /ย้าย|โยก|\bmove/i.test(q) ? "moves" : /สรุป|summar|sum up/i.test(q) ? "summary" : "ask"
 const STORE = "sortdesk.sessions"
 const uid = () => Math.random().toString(36).slice(2, 10)
 
@@ -83,7 +85,7 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
       if (!sid || !sessions.some((s) => s.id === sid)) {
         sid = uid()
         // new sessions open on the right, like browser tabs
-        setSessions((all) => [...all, { id: sid!, title, kind, turns: [turn] }])
+        setSessions((all) => [...all, { id: sid!, title, kind, turns: [turn], at: Date.now() }])
         setActiveId(sid)
       } else {
         // an empty session takes its name from its first question
@@ -106,7 +108,8 @@ export function AgentProvider({ children }: { children: React.ReactNode }) {
       setSessions((all) => all.filter((s) => s.id !== id))
       if (id === activeId) setActiveId(null)
     },
-    ask: (text) => start("ask", text, text.length > 24 ? `${text.slice(0, 23)}…` : text),
+    // the chat has no buttons for the two actions: asking in words is enough
+    ask: (text) => start(intent(text), text, text.length > 24 ? `${text.slice(0, 23)}…` : text),
     act: (kind) =>
       start(
         kind,
@@ -133,7 +136,7 @@ const chip =
 function Composer({ draft, setDraft }: { draft: string; setDraft: (v: string) => void }) {
   const { t } = useI18n()
   const { asOf } = useAsOf()
-  const { ask, act, active } = useAgent()
+  const { ask, active } = useAgent()
   const busy = active?.turns.some((x) => x.status === "loading") ?? false
   return (
     <form
@@ -145,16 +148,6 @@ function Composer({ draft, setDraft }: { draft: string; setDraft: (v: string) =>
         setDraft("")
       }}
     >
-      <div className="flex gap-1">
-        <button type="button" className={chip} disabled={busy || !asOf} onClick={() => act("moves")}>
-          <ArrowRightLeft className="size-3.5" aria-hidden="true" />
-          {t("act_moves")}
-        </button>
-        <button type="button" className={chip} disabled={busy || !asOf} onClick={() => act("summary")}>
-          <FileText className="size-3.5" aria-hidden="true" />
-          {t("act_summary")}
-        </button>
-      </div>
       <div className="relative">
         <textarea
           id="ask-question"
@@ -184,20 +177,6 @@ function Composer({ draft, setDraft }: { draft: string; setDraft: (v: string) =>
         </button>
       </div>
     </form>
-  )
-}
-
-function Source({ source, model }: { source?: string | null; model?: string | null }) {
-  const { t } = useI18n()
-  return (
-    <p className="flex flex-wrap items-center gap-x-2 text-xs text-faint">
-      {source && (
-        <span>
-          {t("figures_from")} <span className="font-mono">{source}</span> ·
-        </span>
-      )}
-      <span>{model ? t("answered_by", { model }) : t("answered_sql")}</span>
-    </p>
   )
 }
 
@@ -277,9 +256,6 @@ function SummaryReport({ s }: { s: Summary }) {
           {t("copy")}
         </button>
       </details>
-      <p className="text-xs text-faint">
-        {t("sources")}: <span className="font-mono">{s.sources.join(", ")}</span>
-      </p>
     </div>
   )
 }
@@ -291,11 +267,6 @@ function TurnView({ turn }: { turn: Turn }) {
   return (
     <div className="flex flex-col gap-3">
       <p className="ml-auto max-w-[85%] rounded-xl border border-line bg-raise px-3 py-2 text-[13px] text-ink">
-        {turn.kind !== "ask" && (
-          <span className="mr-1.5 inline-flex items-center rounded bg-[var(--acc-bg)] px-1.5 text-[11px] text-[var(--acc-ink)]">
-            {t(turn.kind === "moves" ? "act_moves" : "act_summary")}
-          </span>
-        )}
         {turn.q}
       </p>
       {turn.status === "loading" ? (
@@ -309,21 +280,6 @@ function TurnView({ turn }: { turn: Turn }) {
       ) : a ? (
         <>
           <p className={cx("whitespace-pre-line text-[13px] leading-5", a.kind === "answer" ? "text-ink" : "text-mute")}>{a.text}</p>
-          <Source source={a.source} model={a.model} />
-          {a.numbers.length > 0 && (
-            <details className="text-[13px]">
-              <summary className="cursor-pointer text-mute hover:text-ink">{t("where_numbers")}</summary>
-              <ul className="mt-2 space-y-1 text-xs">
-                {a.numbers.map((n, i) => (
-                  <li key={i} className="flex justify-between gap-3">
-                    <span className="num font-medium text-ink">{n.value}</span>
-                    <span className="text-right font-mono text-faint">{n.source}</span>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-          <Draft turn={turn} threadId={a.thread_id} draft={a.draft} />
         </>
       ) : m ? (
         <>
@@ -333,7 +289,6 @@ function TurnView({ turn }: { turn: Turn }) {
               <MovesDiagram moves={m.moves} heads={m.heads} />
             </div>
           )}
-          <Source source={m.source} model={m.model} />
           <Draft turn={turn} threadId={m.thread_id} draft={m.draft} />
         </>
       ) : turn.summary ? (
@@ -345,7 +300,6 @@ function TurnView({ turn }: { turn: Turn }) {
 
 /** Fills the panel or the sheet it is mounted in. */
 export function AgentChat() {
-  const { t } = useI18n()
   const { active } = useAgent()
   const [draft, setDraft] = useState("")
   const end = useRef<HTMLDivElement>(null)
@@ -361,24 +315,10 @@ export function AgentChat() {
         {active && active.turns.length ? (
           active.turns.map((x) => <TurnView key={x.id} turn={x} />)
         ) : (
-          <>
-            <p className="text-[13px] text-mute">{t("agent_intro")}</p>
-            <ul className="flex flex-col gap-1">
-              {(["q1", "q2", "q3"] as const).map((k) => (
-                <li key={k}>
-                  <button
-                    type="button"
-                    className="w-full rounded-lg border border-line bg-raise px-2.5 py-1.5 text-left text-[13px] text-mute transition-colors hover:border-faint hover:text-ink"
-                    onClick={() => setDraft(t(k))}
-                  >
-                    {t(k)}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </>
+          <div className="grid h-full place-items-center">
+            <Mascot className="size-10 opacity-40" />
+          </div>
         )}
-        <DemoScene />
         <div ref={end} />
       </div>
       <div className="p-3">
@@ -388,15 +328,72 @@ export function AgentChat() {
   )
 }
 
-/** The title row of the panel: the session's name; the sheet has its own. */
+/** The panel's title: the session's name, opening the past sessions, and a button for a new one,
+ * as in Claude Code's panel in VS Code. */
 export function AgentTitle() {
   const { t } = useI18n()
-  const { active } = useAgent()
+  const { sessions, active, select, newSession, close } = useAgent()
+  const [open, setOpen] = useState(false)
+  const past = [...sessions].reverse()
   return (
-    <span className="flex min-w-0 items-center gap-2 text-[13px] font-medium">
-      <Mascot className="size-6 shrink-0" />
-      <span className="truncate">{active?.title ?? t("agent_title")}</span>
-      <InfoTip text={t("ask_hint")} />
-    </span>
+    <div className="flex min-w-0 flex-1 items-center gap-1">
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            aria-label={t("s_list")}
+            className={cx("flex h-8 min-w-0 items-center gap-2 rounded-md pl-1 pr-2 text-[13px] font-medium text-ink hover:bg-grid", focusRing)}
+          >
+            <Mascot className="size-6 shrink-0" />
+            <span className="truncate">{active?.title ?? t("s_new")}</span>
+            <ChevronDown className="size-3.5 shrink-0 text-faint" aria-hidden="true" />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-72 p-1">
+          <p className="px-2 pb-1 pt-1.5 text-xs text-faint">{t("s_list")}</p>
+          {past.length === 0 && <p className="px-2 py-2 text-[13px] text-faint">{t("s_empty")}</p>}
+          <ul role="list" className="max-h-80 overflow-y-auto">
+            {past.map((x) => (
+              <li key={x.id} className="group relative">
+                <button
+                  type="button"
+                  aria-current={active?.id === x.id ? "true" : undefined}
+                  onClick={() => {
+                    select(x.id)
+                    setOpen(false)
+                  }}
+                  className={cx(
+                    "flex h-8 w-full items-center gap-2 rounded px-2 pr-8 text-left text-[13px]",
+                    active?.id === x.id ? "bg-grid text-ink" : "text-mute hover:bg-grid hover:text-ink",
+                    focusRing,
+                  )}
+                >
+                  <span className="truncate">{x.title}</span>
+                  {x.at && <span className="num ml-auto shrink-0 text-xs text-faint">{hhmm(new Date(x.at).toISOString())}</span>}
+                </button>
+                <button
+                  type="button"
+                  aria-label={t("s_close", { name: x.title })}
+                  onClick={() => close(x.id)}
+                  className={cx("absolute right-1 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded text-faint opacity-0 hover:text-ink group-hover:opacity-100", focusRing, "focus-visible:opacity-100")}
+                >
+                  <X className="size-3.5" aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </PopoverContent>
+      </Popover>
+      <span className="flex-1" />
+      <button
+        type="button"
+        aria-label={t("s_new")}
+        title={t("s_new")}
+        onClick={newSession}
+        className={cx("grid size-8 shrink-0 place-items-center rounded-md text-faint transition-colors hover:bg-grid hover:text-ink", focusRing)}
+      >
+        <Plus className="size-4" aria-hidden="true" />
+      </button>
+    </div>
   )
 }

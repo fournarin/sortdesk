@@ -1,1 +1,1 @@
-sortdesk: a control desk for a parcel sort center, simulated data
+sortdesk: a control desk for a parcel sort center
