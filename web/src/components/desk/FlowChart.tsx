@@ -466,7 +466,7 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
           )}
           role="img"
           tabIndex={0}
-          aria-label={t("chart_label", { from, to })}
+          aria-label={t(mode === "rate" ? "chart_label_rate" : "chart_label", { from, to })}
           aria-describedby="flow-hint"
           onPointerMove={move}
           onPointerDown={down}
@@ -512,10 +512,10 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
 
               <g clipPath="url(#flow-clip)">
                 {goal && goalLine && (
-                  <path d={goalLine} fill="none" stroke={goal.color} strokeOpacity={0.7} strokeWidth={1.5} strokeDasharray="5 4" />
+                  <path data-goal="" d={goalLine} fill="none" stroke={goal.color} strokeOpacity={0.7} strokeWidth={1.5} strokeDasharray="5 4" />
                 )}
                 {paths.map(({ s, line }) => (
-                  <path key={s.key} d={line} fill="none" stroke={s.color} strokeWidth={s.main ? 2 : 1.5} strokeLinejoin="round" strokeLinecap="round" />
+                  <path key={s.key} data-series={s.key} d={line} fill="none" stroke={s.color} strokeWidth={s.main ? 2 : 1.5} strokeLinejoin="round" strokeLinecap="round" />
                 ))}
               </g>
 

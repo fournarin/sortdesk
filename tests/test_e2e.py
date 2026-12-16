@@ -144,83 +144,81 @@ def set_time(page: Page, moment: str):
     expect(page.get_by_role("button", name="เลือกวันและเวลา")).to_contain_text(clock)
 
 
-def open_page(page: Page, name: str):
-    page.get_by_role("link", name=name, exact=True).click()
+QUESTION = "รถเที่ยวไหนเสี่ยงออกไม่ทันรอบ เพราะอะไร"
+MOVES = "ควรย้ายใครไปจุดไหนตอนนี้"
 
 
-def ask(page: Page):
-    page.fill("#ask-question", "รถเที่ยวไหนเสี่ยงออกไม่ทันรอบ เพราะอะไร")
+def ask(page: Page, question: str = QUESTION):
+    """Asks in the assistant panel: words about moving people get the plan, a summary request the summary."""
+    page.fill("#ask-question", question)
     page.click("#ask-go")
-    expect(page.locator("#ask-approval")).to_be_visible()
 
 
-def suggest_moves(page: Page):
-    open_page(page, "ย้ายคน")
-    page.click("#plan")
-    expect(page.locator("#approval")).to_be_visible()
+def chat(page: Page):
+    return page.locator("#ask-result")
 
 
-def press(page: Page, name: str, approval: str = "#approval"):
-    page.locator(approval).get_by_role("button", name=name, exact=True).click()
-
-
-def test_the_question_is_answered_with_numbers_and_their_tables(page, outbox):
+def test_a_free_question_is_answered_in_the_chat_and_sends_nothing(page, outbox):
     ask(page)
-    expect(page.locator("#ask-answer")).to_contain_text("นครราชสีมา")
-    expect(page.locator("#ask-answer")).to_contain_text("367")
-    expect(page.locator("#ask-numbers")).to_contain_text("kpi.parcel_progress (waiting_sort)")
-    expect(page.locator("#ask-source")).to_contain_text("ตอบโดย replay")
-    expect(page.locator("#ask-approval")).to_contain_text("[ข้อมูลจำลอง]")
+    expect(chat(page)).to_contain_text("นครราชสีมา", timeout=20_000)
+    expect(chat(page)).to_contain_text("367")
+    expect(chat(page).get_by_role("status")).to_be_hidden()  # the answer replaced the loading line
     assert outbox.queued() == 0
 
 
-@pytest.mark.parametrize(
-    "name, button, approval", [("ห้องคุมกะ", "ask-go", "#ask-approval"), ("ย้ายคน", "plan", "#approval")]
-)
-def test_a_rejected_draft_leaves_the_outbox_empty(page, outbox, name, button, approval):
-    open_page(page, name)
-    if button == "ask-go":
-        page.fill("#ask-question", "รถเที่ยวไหนเสี่ยงออกไม่ทันรอบ เพราะอะไร")
-    page.click(f"#{button}")
-    expect(page.locator(approval)).to_be_visible()
+def test_a_rejected_draft_leaves_the_outbox_empty(page, outbox):
+    ask(page, MOVES)
+    approval = page.locator("#ask-approval")
+    expect(approval).to_be_visible(timeout=20_000)
     assert outbox.queued() == 0  # nothing leaves while it waits for the lead
-    press(page, "ยกเลิก", approval)
-    expect(page.get_by_text("ยกเลิกแล้ว ไม่มีอะไรถูกส่ง")).to_be_visible()
-    expect(page.locator(approval)).to_be_hidden()
+    approval.get_by_role("button", name="ยกเลิก", exact=True).click()
+    expect(chat(page)).to_contain_text("ยกเลิกแล้ว ไม่มีอะไรถูกส่ง")
+    expect(approval).to_be_hidden()
     assert outbox.queued() == 0
 
 
 def test_the_scene_from_question_to_confirmed_move(page, outbox):
     ask(page)
-    suggest_moves(page)
-    expect(page.locator("#answer")).to_contain_text("ย้ายคัดมือ 1 คนไปป้อนสายพาน")
-    expect(page.locator("#cards")).to_contain_text("31,365")
+    expect(chat(page)).to_contain_text("นครราชสีมา", timeout=20_000)
+    ask(page, MOVES)  # the same session goes on
+    approval = page.locator("#ask-approval")
+    expect(approval).to_be_visible(timeout=20_000)
+    expect(chat(page)).to_contain_text("ย้ายคัดมือ 1 คนไปป้อนสายพาน")
+    expect(chat(page).locator("#moves-diagram")).to_be_visible()
     assert outbox.queued() == 0
 
-    press(page, "ยืนยัน")
-    expect(page.get_by_text("ยืนยันแล้ว เก็บเข้าคิว")).to_be_visible()
-    expect(page.locator("#outbox")).to_contain_text("ย้ายคัดมือ 1 คนไปป้อนสายพาน")
+    approval.get_by_role("button", name="ยืนยัน", exact=True).click()
+    expect(chat(page)).to_contain_text("ยืนยันแล้ว เก็บเข้าคิว")
+    expect(approval).to_be_hidden()
     assert outbox.queued() == 1
     [(moves,)] = outbox.moves()
     assert [(m["from_role"], m["to_role"], m["people"]) for m in moves] == [("manual_sort", "induct", 1)]
 
-    # the same scene again: the confirmed move now counts, and there is nothing left to confirm
-    page.click("#plan")
-    expect(page.locator("#answer")).to_contain_text("นับการย้ายที่ยืนยันแล้ว: คัดมือ → ป้อนสายพาน 1 คน")
-    expect(page.locator("#cards")).to_contain_text("คนตอนนี้ 5")
-    expect(page.locator("#approval")).to_be_hidden()
+    # asked again: the confirmed move now counts, and there is nothing left to confirm
+    ask(page, MOVES)
+    expect(chat(page)).to_contain_text("นับการย้ายที่ยืนยันแล้ว: คัดมือ → ป้อนสายพาน 1 คน", timeout=20_000)
+    expect(approval).to_be_hidden()
     assert outbox.queued() == 1
 
 
 def test_the_desk_shows_the_shift_before_anyone_asks(page):
     # the overview query takes about 2 s and more when the machine is busy
-    expect(page.locator("#trips")).to_be_visible(timeout=20_000)
+    trips = page.locator("#trips")
+    expect(trips).to_be_visible(timeout=20_000)
     expect(page.locator("#cards")).to_contain_text("รอคัด")
     expect(page.locator("#flow-chart")).to_be_visible()
     expect(page.get_by_role("img", name="สายคัดแยก")).to_contain_text("เครื่องคัดแยก")
-    expect(page.locator("#trips")).to_contain_text("เสี่ยงสุด")
     expect(page.locator("#shift")).to_have_text("กะ 15:00–23:00")
-    expect(page.locator("#approval")).to_be_hidden()
+    expect(trips).to_contain_text("ประเมินจากอัตราคัด")  # every leaving truck is weighed against the sort rate
+    expect(page.locator("#ask-approval")).to_be_hidden()
+
+    leaving = trips.get_by_role("button", name="รถออก", exact=True)
+    arriving = trips.get_by_role("button", name="รถเข้า", exact=True)
+    expect(leaving).to_have_attribute("aria-pressed", "true")
+    arriving.click()
+    expect(arriving).to_have_attribute("aria-pressed", "true")
+    expect(trips.get_by_role("heading", name="รถที่กำลังจะเข้า")).to_be_attached()
+    expect(trips).not_to_contain_text("ประเมินจากอัตราคัด")
 
 
 def test_the_time_control_and_chart_zoom_change_what_is_shown(page):
@@ -234,29 +232,29 @@ def test_the_time_control_and_chart_zoom_change_what_is_shown(page):
         page.get_by_role("button", name="เดินหน้า 15 นาที").click()
     expect(trigger).to_contain_text("16:00")
 
-    chart = page.locator("#flow-chart")
-    expect(chart.get_by_role("img")).to_have_attribute("aria-label", "พัสดุสะสม 15:00 ถึง 16:00", timeout=20_000)
-    chart.get_by_role("button", name="ซูมเข้า").click()
-    expect(chart.get_by_role("img")).not_to_have_attribute("aria-label", "พัสดุสะสม 15:00 ถึง 16:00")
-    chart.get_by_role("button", name="ทั้งกะ").click()
-    expect(chart.get_by_role("img")).to_have_attribute("aria-label", "พัสดุสะสม 15:00 ถึง 16:00")
+    # the chart opens on the last hour, per minute
+    plot = page.locator("#flow-chart").get_by_role("img", name=re.compile("^พัสดุต่อนาที"))
+    expect(plot).to_have_attribute("aria-label", "พัสดุต่อนาที 15:00 ถึง 16:00", timeout=20_000)
+    plot.focus()
+    page.keyboard.press("+")
+    expect(plot).not_to_have_attribute("aria-label", "พัสดุต่อนาที 15:00 ถึง 16:00")
+    plot.dblclick()
+    expect(plot).to_have_attribute("aria-label", "พัสดุต่อนาที 15:00 ถึง 16:00")
 
 
-def test_the_summary_is_shown_without_a_button_and_sends_nothing(page, outbox):
+def test_the_summary_is_asked_for_in_words_and_sends_nothing(page, outbox):
     set_time(page, "2026-12-01T23:00")  # inside every load
-    open_page(page, "สรุปปลายกะ")
-    expect(page.locator("#shift")).to_have_text("กะ 15:00–23:00", timeout=20_000)  # the overview takes a while
-    expect(page.locator("#cards")).to_contain_text("ค้างในศูนย์")
-    expect(page.locator("#result")).to_contain_text("สรุปกะ 15:00–23:00 · ข้อมูลจำลอง")
-    expect(page.locator("#source")).to_contain_text("kpi.confirmed_move")
-    expect(page.locator("#approval")).to_be_hidden()
+    ask(page, "สรุปกะนี้ให้หน่อย")
+    expect(chat(page)).to_contain_text("ค้างในศูนย์", timeout=20_000)
+    expect(chat(page)).to_contain_text("สรุปกะ 15:00–23:00")
+    expect(page.locator("#ask-approval")).to_be_hidden()
     assert outbox.queued() == 0
 
 
 def test_the_page_speaks_english_and_has_a_dark_mode(page):
     page.get_by_role("button", name="EN").click()
-    expect(page.get_by_role("link", name="Shift summary")).to_be_visible()
-    expect(page.locator("footer")).to_contain_text("Simulated data")
+    expect(page.locator("#trips").get_by_role("button", name="Leaving", exact=True)).to_be_visible()
+    expect(page.locator("#ask-question")).to_have_attribute("aria-label", re.compile(r"\w"))
     page.get_by_role("button", name="Toggle light/dark").click()
     dark = page.evaluate("document.documentElement.classList.contains('dark')")
     page.get_by_role("button", name="Toggle light/dark").click()
@@ -270,7 +268,7 @@ def test_a_narrow_screen_does_not_scroll_sideways(browser, site):
     narrow.get_by_role("button", name="เปิดผู้ช่วย").click()  # the assistant is a sheet on narrow screens
     expect(narrow.get_by_role("dialog")).to_be_visible()
     ask(narrow)
-    expect(narrow.locator("#ask-approval")).to_be_visible()
+    expect(chat(narrow)).to_contain_text("นครราชสีมา", timeout=20_000)
     assert narrow.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     narrow.close()
 
@@ -278,10 +276,9 @@ def test_a_narrow_screen_does_not_scroll_sideways(browser, site):
 def test_the_menu_is_a_sheet_on_a_narrow_screen(browser, site):
     narrow = browser.new_page(viewport={"width": 390, "height": 800})
     narrow.goto(site)
-    expect(narrow.get_by_role("link", name="ย้ายคน")).to_be_hidden()  # the tabs in the title bar fold into the menu
     expect(narrow.locator("#agent-panel")).to_be_hidden()
     narrow.get_by_role("button", name="เปิดเมนู").click()
-    expect(narrow.get_by_role("dialog").get_by_role("link", name="สรุปปลายกะ")).to_be_visible()
+    expect(narrow.get_by_role("dialog").get_by_role("button", name="เซสชันใหม่")).to_be_visible()
     narrow.close()
 
 
@@ -320,24 +317,34 @@ def test_the_agent_panel_folds_and_its_width_is_dragged_and_saved(page):
 
 def test_a_conversation_survives_folding_the_agent_panel(page, outbox):
     ask(page)
-    expect(page.locator("#ask-answer")).to_contain_text("นครราชสีมา")
+    expect(chat(page)).to_contain_text("นครราชสีมา", timeout=20_000)
     page.keyboard.press("Control+l")
     page.keyboard.press("Control+l")
-    expect(page.locator("#ask-answer")).to_contain_text("นครราชสีมา")
+    expect(chat(page)).to_contain_text("นครราชสีมา")
 
 
-def test_the_shift_chart_reads_every_line_where_it_is_pointed_and_lines_can_be_hidden(page):
+def test_the_shift_chart_reads_every_line_and_shows_one_against_its_target(page):
     chart = page.locator("#flow-chart")
-    lines = chart.locator("svg polyline")
-    expect(lines).to_have_count(4, timeout=20_000)
+    lines = chart.locator("path[data-series]")
+    expect(lines).to_have_count(3, timeout=20_000)  # per minute: unloaded, onto the belt, sorted
     chart.scroll_into_view_if_needed()
-    box = chart.get_by_role("img").bounding_box()
+    box = chart.get_by_role("img", name=re.compile("^พัสดุต่อนาที")).bounding_box()
     page.mouse.move(box["x"] + box["width"] * 0.6, box["y"] + box["height"] / 2)
     tip = chart.get_by_role("tooltip")
-    expect(tip).to_contain_text("รอคัด")
+    expect(tip).to_contain_text("ขนลงจากรถ")
     expect(tip).to_contain_text("คัดเสร็จ")
     page.mouse.move(0, 0)
     expect(tip).to_be_hidden()
-    chart.get_by_role("button", name="เข้ามา").click()
+
+    sorted_ = chart.get_by_role("button", name="คัดเสร็จ", exact=True)
+    sorted_.click()
+    expect(sorted_).to_have_attribute("aria-pressed", "true")
+    expect(lines).to_have_count(1)
+    expect(chart.locator("path[data-goal]")).to_have_count(1)
+    expect(chart).to_contain_text(re.compile("ต่ำกว่าเป้า|เกินเป้า|ตรงเป้า"))
+    sorted_.click()
     expect(lines).to_have_count(3)
-    expect(chart.get_by_role("button", name="เข้ามา")).to_have_attribute("aria-pressed", "false")
+    expect(chart.locator("path[data-goal]")).to_have_count(0)
+
+    chart.get_by_role("button", name="สะสม", exact=True).click()
+    expect(chart.get_by_role("img", name=re.compile("^พัสดุสะสม"))).to_be_visible()
