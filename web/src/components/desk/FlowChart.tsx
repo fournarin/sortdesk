@@ -1,9 +1,12 @@
 "use client"
 
-// The shift on one chart, minute by minute. Two views: the rate (parcels unloaded, put on the belt
-// and sorted in each minute), shown first, and running totals (parcels in, sorted, loaded out and
-// waiting to be sorted). Point, or use the arrow keys, to read every line at that minute; sorter
-// stops are shaded behind the lines. A plain line chart: straight segments, no fills, no glow.
+// The shift on one chart. Two views: the rate (parcels unloaded, put on the belt and sorted per
+// minute), shown first, and running totals (parcels in, sorted, loaded out and waiting to be
+// sorted). It opens on the last hour. The wheel or a pinch zooms around the pointer, dragging moves
+// the window, and double-click goes back to the last hour. The strip under it shows the whole shift
+// with the window marked: drag the window or its edges, or click the strip to jump there. Point, or
+// use the arrow keys, to read every line at that moment; sorter stops are shaded behind the lines.
+// A plain line chart: straight segments, no fills, no glow.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { Board } from "@/lib/api"
 import { hhmm, num } from "@/lib/format"
@@ -28,8 +31,11 @@ const SERIES: Record<Mode, Series[]> = {
 }
 const TICKS = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200]
 const MIN_SPAN = 60
-/** a point a minute; a wider bucket only when the chart is too narrow for that */
-const BUCKETS = [60, 120, 300, 600]
+const MIN_VIEW = 300 // zoomed all the way in: five minutes
+const FIRST_VIEW = 3600 // it opens on the last hour
+/** how far apart the points are: the finest that leaves at least six pixels between them */
+const BUCKETS = [10, 15, 30, 60, 120, 300, 600]
+const pickBucket = (span: number, px: number) => BUCKETS.find((b) => span / b <= px / 6) ?? 600
 
 /** A round step for about four grid lines up to `max`. */
 function niceStep(max: number) {
@@ -74,10 +80,26 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
   const [size, setSize] = useState({ w: 0, h: 0 })
   const box = useRef<HTMLDivElement>(null)
   const svg = useRef<SVGSVGElement>(null)
+  const strip = useRef<SVGSVGElement>(null)
+  const firstView = useCallback((): [number, number] => [Math.max(0, S - FIRST_VIEW), S], [S])
+  const [view, setView] = useState<[number, number]>(firstView)
+  const drag = useRef<{ x: number; v: [number, number]; kind: "pan" | "move" | "from" | "to"; scale: number } | null>(null)
+  const [dragging, setDragging] = useState(false)
 
   useEffect(() => {
     setHov(null)
-  }, [S, startMs])
+    setView(firstView())
+  }, [S, startMs, firstView])
+
+  /** keep a window inside the shift and no narrower than five minutes */
+  const fit = useCallback(
+    (a: number, b: number): [number, number] => {
+      const w = Math.min(S, Math.max(Math.min(MIN_VIEW, S), b - a))
+      const lo = Math.max(0, Math.min(S - w, a))
+      return [lo, lo + w]
+    },
+    [S],
+  )
 
   useEffect(() => {
     const el = box.current
@@ -85,6 +107,35 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
     const watch = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }))
     watch.observe(el)
     return () => watch.disconnect()
+  }, [])
+
+  // the wheel zooms around the pointer; a sideways scroll moves the window. React's own wheel
+  // handler can't stop the page from scrolling, so this one is added by hand.
+  const wheelRef = useRef<(e: WheelEvent) => void>()
+  wheelRef.current = (e: WheelEvent) => {
+    const el = svg.current
+    if (!el) return
+    e.preventDefault()
+    const r = el.getBoundingClientRect()
+    const [a, b] = view
+    const w = b - a
+    const plotW = Math.max(1, r.width - 48 - (r.width > 420 ? 92 : 12))
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+      const dx = (e.deltaX / plotW) * w
+      setView(fit(a + dx, b + dx))
+      return
+    }
+    const at = a + Math.max(0, Math.min(1, (e.clientX - r.left - 48) / plotW)) * w
+    const k = Math.exp(Math.max(-1, Math.min(1, e.deltaY / 300)))
+    const nw = Math.max(Math.min(MIN_VIEW, S), Math.min(S, w * k))
+    setView(fit(at - ((at - a) / w) * nw, at - ((at - a) / w) * nw + nw))
+  }
+  useEffect(() => {
+    const el = svg.current
+    if (!el) return
+    const on = (e: WheelEvent) => wheelRef.current?.(e)
+    el.addEventListener("wheel", on, { passive: false })
+    return () => el.removeEventListener("wheel", on)
   }, [])
 
   const W = size.w
@@ -96,18 +147,16 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
   const B = 26
   const iw = Math.max(1, W - L - R)
   const ih = Math.max(1, H - T - B)
-  const v0 = 0
-  const v1 = S
-  const span = v1 - v0
-  // a point a minute, unless that would put more than one point on every pixel and a half
-  const bucket = BUCKETS.find((b) => span / b <= iw / 1.5) ?? 600
-  const withSec = false
+  const [v0, v1] = view
+  const span = Math.max(1, v1 - v0)
+  const bucket = pickBucket(span, iw)
+  const withSec = bucket < 60
 
-  const value = useCallback(
-    (key: SKey, sec: number) => {
+  const valueOver = useCallback(
+    (key: SKey, sec: number, bucket: number) => {
       const at = Math.max(0, Math.min(S, Math.round(sec)))
       // a rate is parcels per minute over the minute up to that moment (longer when a point covers
-      // more than a minute), so the line stays readable even drawn second by second
+      // more than a minute), so the line stays readable even drawn every ten seconds
       const win = Math.max(60, bucket)
       const back = Math.max(0, at - win)
       const per = (a: Int32Array) => Math.round(((a[at] - a[back]) * 60) / win)
@@ -128,8 +177,9 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
           return per(cum.sort)
       }
     },
-    [cum, w0, S, bucket],
+    [cum, w0, S],
   )
+  const value = useCallback((key: SKey, sec: number) => valueOver(key, sec, bucket), [valueOver, bucket])
 
   const all = SERIES[mode]
   const unavailable = (s: Series) => s.key === "dispatched" && noOut
@@ -175,12 +225,33 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
     return v0 + ((clientX - r.left - L) / iw) * span
   }
 
-  const move = (e: React.PointerEvent) => setHov(snap(secAt(e.clientX)))
+  const move = (e: React.PointerEvent) => {
+    const d = drag.current
+    if (d && d.kind === "pan") {
+      const dx = (e.clientX - d.x) * d.scale
+      if (Math.abs(e.clientX - d.x) > 2) setDragging(true)
+      setView(fit(d.v[0] - dx, d.v[1] - dx))
+      setHov(null)
+      return
+    }
+    setHov(snap(secAt(e.clientX)))
+  }
+  const down = (e: React.PointerEvent) => {
+    if (e.button !== 0) return
+    drag.current = { x: e.clientX, v: view, kind: "pan", scale: span / iw }
+    ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
+  }
+  const up = () => {
+    drag.current = null
+    setDragging(false)
+  }
 
   const key = (e: React.KeyboardEvent) => {
     const here = hover ?? snap(v1)
     if (e.key === "ArrowLeft") setHov(Math.max(snap(v0), here - bucket))
     else if (e.key === "ArrowRight") setHov(Math.min(S, here + bucket))
+    else if (e.key === "+" || e.key === "=") setView(fit(here - (here - v0) / 1.5, here + (v1 - here) / 1.5))
+    else if (e.key === "-") setView(fit(here - (here - v0) * 1.5, here + (v1 - here) * 1.5))
     else if (e.key === "Escape") setHov(null)
     else return
     e.preventDefault()
@@ -202,8 +273,8 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
   const overflow = ends.length ? ends[ends.length - 1].y - (T + ih - 4) : 0
   if (overflow > 0) for (const e of ends) e.y -= overflow
 
-  const from = clock(startMs + v0 * 1000, withSec)
-  const to = clock(startMs + v1 * 1000, withSec)
+  const from = clock(startMs + v0 * 1000, false)
+  const to = clock(startMs + v1 * 1000, false)
 
   // value tags beside each line where the pointer is, pushed apart so none overlap
   const tags =
@@ -255,21 +326,27 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
             </button>
           )
         })}
-        <span className="num ml-auto self-center text-xs text-faint">{t(mode === "rate" ? "unit_rate" : "unit_cum")}</span>
+        <span className="num ml-auto self-center text-xs text-faint">
+          {from}–{to} · {t(mode === "rate" ? "unit_rate" : "unit_cum")}
+        </span>
       </div>
 
-      <div ref={box} className="relative mt-2 min-h-[240px] flex-1">
+      <div ref={box} className="relative mt-2 min-h-[200px] flex-1 select-none lg:min-h-[120px]">
         <svg
           ref={svg}
           className={cx(
             "absolute inset-0 h-full w-full touch-none rounded outline-none focus-visible:ring-2 focus-visible:ring-[var(--acc)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--raise)]",
-            "cursor-crosshair",
+            dragging ? "cursor-grabbing" : "cursor-crosshair",
           )}
           role="img"
           tabIndex={0}
           aria-label={t("chart_label", { from, to })}
           aria-describedby="flow-hint"
           onPointerMove={move}
+          onPointerDown={down}
+          onPointerUp={up}
+          onPointerCancel={up}
+          onDoubleClick={() => setView(firstView())}
           onPointerLeave={() => setHov(null)}
           onKeyDown={key}
           onBlur={() => setHov(null)}
@@ -361,6 +438,19 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
           </div>
         )}
       </div>
+      <Overview
+        S={S}
+        L={L}
+        iw={iw}
+        W={W}
+        view={view}
+        setView={setView}
+        series={all.find((x) => x.main)!}
+        value={valueOver}
+        bands={board.outages.map((o) => ({ from: Math.max(0, secOf(o.start)), to: Math.min(S, secOf(o.end)) })).filter((o) => o.to > o.from)}
+        label={t("chart_strip")}
+        svgRef={strip}
+      />
       <p id="flow-hint" className="sr-only">
         {t("chart_hint")}
       </p>
@@ -391,5 +481,125 @@ export function FlowChart({ board, className }: { board: Board; className?: stri
         </tbody>
       </table>
     </section>
+  )
+}
+
+/** The whole shift in a thin strip under the chart, the part on show marked. Drag the marked part to
+ * move it, drag its edges to widen or narrow it, or press anywhere else on the strip to jump there. */
+function Overview({
+  S,
+  L,
+  iw,
+  W,
+  view,
+  setView,
+  series,
+  value,
+  bands,
+  label,
+  svgRef,
+}: {
+  S: number
+  L: number
+  iw: number
+  W: number
+  view: [number, number]
+  setView: (v: [number, number]) => void
+  series: Series
+  value: (key: SKey, sec: number, bucket: number) => number
+  bands: { from: number; to: number }[]
+  label: string
+  svgRef: React.RefObject<SVGSVGElement>
+}) {
+  const H = 30
+  const drag = useRef<{ x: number; v: [number, number]; kind: "move" | "from" | "to" } | null>(null)
+  const bucket = pickBucket(S, iw)
+  const X = (sec: number) => L + (sec / Math.max(1, S)) * iw
+  const pts = useMemo(() => {
+    const out: [number, number][] = []
+    for (let sec = Math.min(S, Math.max(60, bucket)); sec <= S; sec += bucket) out.push([sec, value(series.key, sec, bucket)])
+    return out
+  }, [S, bucket, value, series.key])
+  if (!W || S <= 0) return null
+  const top = Math.max(1, ...pts.map((p) => p[1]))
+  const line = polyline(pts.map(([sec, v]) => [X(sec), H - 3 - (v / top) * (H - 8)]))
+  const [a, b] = view
+  const xa = X(a)
+  const xb = X(b)
+
+  const secAt = (clientX: number) => {
+    const r = svgRef.current!.getBoundingClientRect()
+    return ((clientX - r.left - L) / iw) * S
+  }
+  const minW = Math.min(MIN_VIEW, S)
+  const down = (e: React.PointerEvent) => {
+    if (e.button !== 0) return
+    const r = svgRef.current!.getBoundingClientRect()
+    const px = e.clientX - r.left
+    let v = view
+    let kind: "move" | "from" | "to" = "move"
+    if (Math.abs(px - xa) <= 6) kind = "from"
+    else if (Math.abs(px - xb) <= 6) kind = "to"
+    else if (px < xa || px > xb) {
+      // jump: centre the window where the strip was pressed, then carry on as a move
+      const w = b - a
+      const at = secAt(e.clientX)
+      const lo = Math.max(0, Math.min(S - w, at - w / 2))
+      v = [lo, lo + w]
+      setView(v)
+    }
+    drag.current = { x: e.clientX, v, kind }
+    ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
+  }
+  const move = (e: React.PointerEvent) => {
+    const d = drag.current
+    if (!d) return
+    const dx = ((e.clientX - d.x) / iw) * S
+    const [p, q] = d.v
+    if (d.kind === "from") setView([Math.max(0, Math.min(q - minW, p + dx)), q])
+    else if (d.kind === "to") setView([p, Math.min(S, Math.max(p + minW, q + dx))])
+    else {
+      const lo = Math.max(0, Math.min(S - (q - p), p + dx))
+      setView([lo, lo + (q - p)])
+    }
+  }
+  const up = () => {
+    drag.current = null
+  }
+
+  return (
+    <svg
+      ref={svgRef}
+      className="mt-1 block w-full shrink-0 touch-none select-none"
+      style={{ height: H }}
+      role="img"
+      aria-label={label}
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={up}
+    >
+      <rect x={L} y={0.5} width={iw} height={H - 1} rx={4} fill="var(--grid)" fillOpacity={0.35} />
+      {bands.map((o, k) => (
+        <rect key={k} x={X(o.from)} y={1} width={X(o.to) - X(o.from)} height={H - 2} fill="var(--band)" />
+      ))}
+      <path d={line} fill="none" stroke={series.color} strokeOpacity={0.7} strokeWidth={1} strokeLinejoin="round" />
+      <rect x={L} y={0.5} width={Math.max(0, xa - L)} height={H - 1} fill="var(--raise)" fillOpacity={0.55} />
+      <rect x={xb} y={0.5} width={Math.max(0, L + iw - xb)} height={H - 1} fill="var(--raise)" fillOpacity={0.55} />
+      <rect
+        x={xa}
+        y={0.5}
+        width={Math.max(2, xb - xa)}
+        height={H - 1}
+        rx={3}
+        fill="none"
+        stroke="var(--mute)"
+        className="cursor-grab active:cursor-grabbing"
+        pointerEvents="none"
+      />
+      {[xa, xb].map((x, i) => (
+        <rect key={i} x={x - 2} y={H / 2 - 7} width={4} height={14} rx={2} fill="var(--mute)" className="cursor-ew-resize" />
+      ))}
+    </svg>
   )
 }

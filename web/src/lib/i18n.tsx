@@ -205,7 +205,11 @@ const dict = {
   chart_title: { th: "พัสดุตลอดกะ", en: "Parcels through the shift" },
   chart_sub: { th: "ชิ้นสะสม · ทุก 5 นาที", en: "Running total · every 5 min" },
   chart_label: { th: "พัสดุสะสม {from} ถึง {to}", en: "Running totals from {from} to {to}" },
-  chart_hint: { th: "ชี้หรือกดลูกศรเพื่อดูค่าแต่ละนาที", en: "Point or use the arrow keys to read each minute" },
+  chart_hint: {
+    th: "ชี้หรือกดลูกศรเพื่อดูค่า เลื่อนลูกกลิ้งหรือกด + กับ - เพื่อซูม ลากเพื่อเลื่อนช่วง ดับเบิลคลิกเพื่อกลับไปชั่วโมงล่าสุด",
+    en: "Point or use the arrow keys to read values; scroll or press + and - to zoom, drag to move, double-click for the last hour",
+  },
+  chart_strip: { th: "ทั้งกะ ส่วนที่กรอบไว้คือช่วงที่กราฟแสดง", en: "The whole shift, with the part on show framed" },
   unit_rate: { th: "ชิ้น/นาที", en: "parcels/min" },
   unit_cum: { th: "ชิ้น", en: "parcels" },
   chart_time: { th: "เวลา", en: "Time" },
