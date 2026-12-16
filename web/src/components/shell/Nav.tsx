@@ -61,7 +61,7 @@ export function SessionTabs() {
                 onClick={() => close(s.id)}
                 className={cx(
                   "absolute right-1 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded text-faint transition-opacity hover:bg-line hover:text-ink",
-                  on ? "opacity-100" : "opacity-0 focus-visible:opacity-100 group-hover:opacity-100",
+                  on ? "opacity-100" : "opacity-60 group-hover:opacity-100",
                   focusRing,
                 )}
               >
