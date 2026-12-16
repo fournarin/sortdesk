@@ -119,6 +119,8 @@ export type Board = {
   waiting_yesterday: number
   planned_heads: Record<string, number>
   outages: Outage[]
+  /** events of the shift to the second: [seconds after the shift start, count] */
+  ticks: Record<"arrive" | "unload" | "induct" | "sort" | "depart", [number, number][]>
 }
 export type Overview = {
   as_of: string

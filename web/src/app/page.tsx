@@ -41,7 +41,7 @@ export default function Desk() {
 
           <div className="grid grid-cols-1 gap-3 lg:min-h-[320px] lg:flex-1 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
             <FlowChart board={data.board} className="h-[320px] lg:h-auto" />
-            <TruckList trips={data.trips} />
+            <TruckList trips={data.trips} late={data.summary.late_trucks ?? []} asOf={data.as_of} />
           </div>
         </>
       ) : (

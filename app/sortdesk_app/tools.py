@@ -241,6 +241,34 @@ from ev
 group by 1, 2
 """
 
+# every event of the shift to the second, for the chart's finest zoom: when each parcel came off a
+# truck, was unloaded, went onto the belt, was sorted and left on a truck
+BOARD_TICKS_SQL = """
+with ev as (
+    select 'arrive' as kind, arrived_at as ts from kpi.parcel_progress
+    where arrived_at > %(start)s and arrived_at <= %(as_of)s
+    union all
+    select 'unload', unloaded_at from kpi.parcel_progress
+    where unloaded_at > %(start)s and unloaded_at <= %(as_of)s
+    union all
+    select 'induct', inducted_at from kpi.parcel_progress
+    where inducted_at > %(start)s and inducted_at <= %(as_of)s
+    union all
+    select 'sort', case when exception_at is null then first_sorted_at
+                        when sorted_at > exception_at then sorted_at end
+    from kpi.parcel_progress
+    where arrived_at <= %(as_of)s and arrived_at > %(start)s - interval '48 hours'
+    union all
+    select 'depart', departed_at from kpi.parcel_progress
+    where departed_at > %(start)s and departed_at <= %(as_of)s
+)
+select kind, ceil(extract(epoch from ts - %(start)s))::int as sec, count(*)::int as n
+from ev
+where ts > %(start)s and ts <= %(as_of)s
+group by 1, 2
+order by 1, 2
+"""
+
 BOARD_WAITING_SQL = """
 with p as (
     select arrived_at, departed_at,
@@ -302,6 +330,7 @@ class Board(TypedDict):
     waiting_yesterday: int
     planned_heads: dict[str, int]
     outages: list[Outage]
+    ticks: dict[str, list[tuple[int, int]]]
 
 
 def shift_board(conn: psycopg.Connection[Any], as_of: datetime, start: datetime, end: datetime) -> Board:
@@ -334,6 +363,10 @@ def shift_board(conn: psycopg.Connection[Any], as_of: datetime, start: datetime,
         staff = {r["role"]: r["planned_heads"] for r in cur.fetchall()}
         cur.execute(BOARD_OUTAGE_SQL, args)
         outages: list[Any] = cur.fetchall()
+        cur.execute(BOARD_TICKS_SQL, args)
+        ticks: dict[str, list[tuple[int, int]]] = {k: [] for k in ("arrive", "unload", "induct", "sort", "depart")}
+        for row in cur.fetchall():
+            ticks[row["kind"]].append((row["sec"], row["n"]))
 
     flow: list[FlowPoint] = []
     arrived = sorted_ = dispatched = 0
@@ -358,4 +391,5 @@ def shift_board(conn: psycopg.Connection[Any], as_of: datetime, start: datetime,
         "waiting_yesterday": yesterday["to_sort"],
         "planned_heads": staff,
         "outages": outages,
+        "ticks": ticks,
     }

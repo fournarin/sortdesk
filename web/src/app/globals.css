@@ -30,6 +30,9 @@
     --good: #15803d;
     --band: rgba(220, 38, 38, 0.06);
     --tip-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
+    --area: 0.1;
+    --area-main: 0.2;
+    --glow: 0.22;
   }
   .dark {
     --side: #0f0f10;
@@ -53,6 +56,9 @@
     --good: #4cc38a;
     --band: rgba(229, 72, 77, 0.07);
     --tip-shadow: none;
+    --area: 0.16;
+    --area-main: 0.3;
+    --glow: 0.6;
   }
 
   /* The chat panel's width lives on <html> so a saved layout is right on the first paint, before React runs. */
@@ -191,14 +197,14 @@
   }
   .truck-row {
     display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) minmax(48px, 1.1fr) 40px minmax(72px, auto);
+    grid-template-columns: 92px minmax(0, 1fr) minmax(48px, 1fr) 40px minmax(72px, auto);
     column-gap: 10px;
     row-gap: 4px;
     align-items: center;
   }
   @container (max-width: 420px) {
     .truck-row {
-      grid-template-columns: 44px minmax(0, 1fr) 40px auto;
+      grid-template-columns: 92px minmax(0, 1fr) 40px auto;
     }
     .truck-row .truck-bar {
       grid-column: 1 / -1;
