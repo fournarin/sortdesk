@@ -17,12 +17,14 @@ export function LogoMark({ className }: { className?: string }) {
   )
 }
 
-/** The mark as its own icon, then the name as plain text, so neither has to line up with the other's baseline. */
+/** The mark stands in for the first letter, so the name reads "sortdesk" with the belt as its S. */
 export function Logo({ className, nameClass = "" }: { className?: string; nameClass?: string }) {
   return (
-    <span className={`inline-flex items-center gap-2 ${className ?? ""}`}>
-      <LogoMark className="size-5 shrink-0" />
-      <span className={`text-[15px] font-semibold tracking-tight ${nameClass}`}>sortdesk</span>
+    <span role="img" aria-label="sortdesk" className={`inline-flex items-baseline ${className ?? ""}`}>
+      <LogoMark className="mr-[2px] size-[14px] shrink-0 -translate-y-px self-center" />
+      <span aria-hidden="true" className={`text-[17px] font-semibold leading-none tracking-tight ${nameClass}`}>
+        ortdesk
+      </span>
     </span>
   )
 }
