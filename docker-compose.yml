@@ -63,6 +63,10 @@ services:
     <<: *dev
     environment:
       <<: [*env, *model]
+      # the LINE endpoints answer n8n only; see the LINE section of the README
+      SORTDESK_BOT_TOKEN: ${SORTDESK_BOT_TOKEN:-}
+      SORTDESK_DEMO_LOOP: ${SORTDESK_DEMO_LOOP:-2026-12-13T19:50/2026-12-13T22:30}
+      SORTDESK_PUBLIC_URL: ${SORTDESK_PUBLIC_URL:-}
     command: uvicorn sortdesk_app.api:app --host 0.0.0.0 --port 8000 --reload --reload-dir app
     ports:
       - "127.0.0.1:${APP_PORT:-8000}:8000"
@@ -70,5 +74,38 @@ services:
       db:
         condition: service_healthy
 
+  # `make line`: n8n with the LINE workflows in integrations/n8n, asking `app`
+  n8n:
+    build:
+      context: .
+      dockerfile: integrations/n8n/Dockerfile
+    image: sortdesk-line
+    profiles: [line]
+    environment:
+      SORTDESK_URL: http://app:8000
+      SORTDESK_BOT_TOKEN: ${SORTDESK_BOT_TOKEN:-}
+      LINE_CHANNEL_SECRET: ${LINE_CHANNEL_SECRET:-}
+      LINE_CHANNEL_ACCESS_TOKEN: ${LINE_CHANNEL_ACCESS_TOKEN:-}
+      LINE_ALERT_TO: ${LINE_ALERT_TO:-}
+      LINE_ALERT_LANG: ${LINE_ALERT_LANG:-th}
+      SORTDESK_N8N_OWNER_EMAIL: ${SORTDESK_N8N_OWNER_EMAIL:-}
+      SORTDESK_N8N_OWNER_PASSWORD: ${SORTDESK_N8N_OWNER_PASSWORD:-}
+    ports:
+      - "127.0.0.1:${N8N_PORT:-5678}:5678"
+    volumes:
+      - n8ndata:/home/node/.n8n
+    depends_on:
+      - app
+
+  # A public https address for LINE to reach n8n on this machine (Cloudflare's quick tunnel,
+  # no account needed). `make line` prints it.
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.1
+    profiles: [line]
+    command: tunnel --no-autoupdate --url http://n8n:5678
+    depends_on:
+      - n8n
+
 volumes:
   pgdata:
+  n8ndata:

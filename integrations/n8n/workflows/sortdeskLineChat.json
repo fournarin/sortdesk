@@ -1,0 +1,516 @@
+{
+  "id": "sortdeskLineChat",
+  "meta": {
+    "sortdeskVersion": "2c71b15db678"
+  },
+  "name": "sortdesk · LINE chat",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "line",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "cc1e2b15-5be3-5bd5-b7d0-7cfbf1c72c91",
+      "name": "LINE webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "5b0f8f2e-1c55-4b5f-9a2c-6c0e2f6d1a11"
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "binaryData": true,
+        "binaryPropertyName": "data",
+        "type": "SHA256",
+        "dataPropertyName": "expected",
+        "secret": "={{ $env.LINE_CHANNEL_SECRET }}",
+        "encoding": "base64"
+      },
+      "id": "5fea781d-c8c0-5720-b579-e52b265e5905",
+      "name": "Sign the raw body",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "386821cd-2b85-5dee-975c-5aa04840328f",
+              "leftValue": "={{ ($env.LINE_CHANNEL_SECRET || '').length }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "rightValue": 0
+            },
+            {
+              "id": "91c7fc6b-428f-5476-80de-5ab3c3025a35",
+              "leftValue": "={{ $json.expected }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "={{ $('LINE webhook').item.json.headers['x-line-signature'] }}"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "8e6efe53-e2d9-5911-a56c-e11af824bf2c",
+      "name": "Signed by LINE?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "noData",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "250edbac-a0d8-5836-94b2-35ecf0c640a2",
+      "name": "401 not from LINE",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "noData",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "2b9300a3-1f0f-5af8-b6ab-c2dbfd6c9f0b",
+      "name": "200 to LINE",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// LINE can put several events in one call; the console's Verify button sends none.\nconst body = $('LINE webhook').first().json.body || {};\nreturn (body.events || []).map((event) => ({ json: event }));"
+      },
+      "id": "ddb09ffb-8201-5e71-8b32-1947a5266623",
+      "name": "One item per event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c9f2622d-3b8f-50b4-ad24-d51eadd34aa7",
+              "leftValue": "={{ $json.source.type }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "user"
+            },
+            {
+              "id": "e7f14fe0-a671-583a-8090-bb8a68bf1e78",
+              "leftValue": "={{ $json.type }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "message"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a745b1a5-7569-50ad-82b2-7d8e13744dd5",
+      "name": "One-to-one message?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.LINE_API_URL || 'https://api.line.me') }}/v2/bot/chat/loading/start",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.LINE_CHANNEL_ACCESS_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chatId: $json.source.userId, loadingSeconds: 30 }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "06021998-dec8-5d48-b05b-50c33f4c82e3",
+      "name": "Show typing",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        100
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SORTDESK_URL }}/api/line/event",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SORTDESK_BOT_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event: $('One item per event').item.json }) }}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "id": "d491f0d3-7d8e-580b-8f42-6a682241f957",
+      "name": "Ask sortdesk",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "393105ba-7851-5d8a-8f2b-d6ed8f42db18",
+              "leftValue": "={{ ($json.messages || []).length }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "rightValue": 0
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "9d438215-6bc0-5062-a741-0bfd09453d1e",
+      "name": "Anything to say?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1760,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.LINE_API_URL || 'https://api.line.me') }}/v2/bot/message/reply",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.LINE_CHANNEL_ACCESS_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ replyToken: $('One item per event').item.json.replyToken, messages: $json.messages }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "0061d69f-9a26-5a6a-824b-52005548a086",
+      "name": "Reply on LINE",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b0b26c05-8eb2-5ecb-ba4c-291dcdd340fa",
+              "leftValue": "={{ $('One item per event').item.json.replyToken }}",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "62ccda5e-d462-5171-9fb2-da1c50036d2e",
+              "leftValue": "={{ $('One item per event').item.json.type }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "message"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "9c7a8159-23ae-5082-8e47-91b4dfe46540",
+      "name": "Can still reply?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1760,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.LINE_API_URL || 'https://api.line.me') }}/v2/bot/message/reply",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.LINE_CHANNEL_ACCESS_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ replyToken: $('One item per event').item.json.replyToken, messages: [{ type: 'text', text: /[\\u0E00-\\u0E7F]/.test($('One item per event').item.json.message?.text || 'ก') ? 'ตอนนี้ sortdesk ยังตอบไม่ได้ อาจกำลังเปิดเครื่องอยู่ ลองถามใหม่อีกครั้งในอีกสักครู่ครับ' : \"sortdesk can't answer right now, it may still be starting up. Please ask again in a minute.\" }] }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "6e0c58cb-f5e2-5b63-a855-77d28d09b23a",
+      "name": "Say sortdesk is busy",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        340
+      ],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "LINE webhook": {
+      "main": [
+        [
+          {
+            "node": "Sign the raw body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign the raw body": {
+      "main": [
+        [
+          {
+            "node": "Signed by LINE?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signed by LINE?": {
+      "main": [
+        [
+          {
+            "node": "200 to LINE",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "401 not from LINE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "200 to LINE": {
+      "main": [
+        [
+          {
+            "node": "One item per event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per event": {
+      "main": [
+        [
+          {
+            "node": "One-to-one message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One-to-one message?": {
+      "main": [
+        [
+          {
+            "node": "Show typing",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ask sortdesk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Show typing": {
+      "main": [
+        [
+          {
+            "node": "Ask sortdesk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask sortdesk": {
+      "main": [
+        [
+          {
+            "node": "Anything to say?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Can still reply?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anything to say?": {
+      "main": [
+        [
+          {
+            "node": "Reply on LINE",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Can still reply?": {
+      "main": [
+        [
+          {
+            "node": "Say sortdesk is busy",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Bangkok",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "active": false
+}

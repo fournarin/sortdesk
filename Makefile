@@ -40,11 +40,18 @@ demo: build data-demo kpi web  ## everything from nothing, then leave the page r
 demo-db: db    ## copy the KPI data to the online demo's database (docs/deploy.md)
 	sh deploy/load-demo-db.sh
 
+line-db: db    ## a schema for n8n in the demo database, for sortdesk-line on Render
+	sh deploy/create-line-db.sh
+
 demo-indexes: db  ## add the lookup indexes to a demo database copied before they existed
 	sh deploy/add-demo-indexes.sh
 
+line: db web   ## the app, n8n and a tunnel for LINE (needs the LINE values in .env)
+	docker compose --profile line up -d --build app n8n tunnel
+	@sh integrations/n8n/tunnel-url.sh
+
 down:          ## stop the containers, keep the data
-	docker compose --profile tools down
+	docker compose --profile tools --profile line down
 
 lint: web-check
 	$(RUN) sh -c "ruff check . && mypy app"

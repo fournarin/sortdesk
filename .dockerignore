@@ -1,10 +1,12 @@
 # Only what the images need. The dev image copies the dependency files and mounts the rest
-# at run time; the demo image (deploy/Dockerfile) also copies the app and the page source.
+# at run time; the demo image (deploy/Dockerfile) also copies the app and the page source,
+# and the LINE image (integrations/n8n/Dockerfile) the n8n workflows.
 *
 !pyproject.toml
 !uv.lock
 !app/
 !web/
+!integrations/n8n/
 web/node_modules/
 web/.next/
 web/out/

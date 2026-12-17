@@ -8,6 +8,7 @@ that need no card:
 | page and API | Render web service, Singapore, from `render.yaml` and `deploy/Dockerfile` | 512 MB, sleeps after 15 idle minutes, about a minute to wake |
 | database | Neon, Singapore | 1 GB per project, sleeps after 5 idle minutes |
 | model | Gemini, the key you already use | the free quota of that key |
+| LINE bot (optional) | Render web service `sortdesk-line`, n8n in `integrations/n8n` | same as the page and API; its data in a schema of the same Neon database |
 
 Hugging Face Spaces was considered first, but users on its forum report that since July 2026
 new free accounts can host only static Spaces. Fly, Railway and Cloud Run want a card.
@@ -29,7 +30,8 @@ Visitors share one Gemini key, so the demo sets three limits (in `render.yaml`):
 Over a limit the question is still answered, from the fixed query, with a note that says
 why. The counts are kept in memory, so they start again when the service wakes; Gemini's
 own daily quota is the last limit, and the app already falls back when it runs out.
-Nothing is sent to LINE: the outbox is a table.
+The outbox is a table: approved messages are not sent anywhere. The LINE bot is a separate
+service, `sortdesk-line`; its setup is in the README's LINE section.
 
 ## Setting it up
 

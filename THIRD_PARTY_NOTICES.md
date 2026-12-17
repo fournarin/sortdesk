@@ -172,3 +172,17 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 - VS Code and Cursor: the assistant panel on the right that folds with Cmd/Ctrl+L and is dragged wider, and the status bar along the bottom (`web/src/components/shell/`).
 - shadcn/ui charts and Vercel Analytics (both MIT): quiet gridlines, a crosshair with a tooltip listing every line, tabular figures. The shift chart in `web/src/components/desk/FlowChart.tsx` is plain SVG written for sortdesk.
+
+## n8n template 2733, "LINE Message API push message and reply"
+
+<https://n8n.io/workflows/2733> by darrell_tw.
+
+Used in: `integrations/n8n/workflows/sortdeskLineChat.json`: the shape of the chat workflow (a
+webhook node in front of HTTP Request nodes that call LINE's reply and push APIs with a
+bearer token). No JSON was copied; the workflows here were written for sortdesk and add the
+signature check, the group rules and the alerts.
+
+## n8n
+
+<https://github.com/n8n-io/n8n>, Sustainable Use License. `integrations/n8n/Dockerfile` runs
+the official `n8nio/n8n` image unchanged, with sortdesk's workflows and start script added.

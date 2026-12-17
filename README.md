@@ -174,6 +174,105 @@ never calls a model; it replays the replies recorded in `tests/recordings.json`.
 Code and designs adapted from other projects are listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
+## LINE
+
+The same agent answers in LINE, and LINE gets a card when trucks start to run late. n8n sits
+between them: it checks that each request really comes from LINE, asks sortdesk, and sends
+the answer back.
+
+```
+LINE ── webhook ──▶ n8n "sortdesk · LINE chat" ── POST /api/line/event ──▶ sortdesk ──▶ agent
+                    checks x-line-signature                ◀── LINE messages
+                    └── reply ──▶ LINE
+
+n8n "sortdesk · LINE alerts", every 15 min ── GET /api/line/alerts ──▶ sortdesk
+                    └── push ──▶ the chat in LINE_ALERT_TO
+```
+
+- **Chat.** In a one-to-one chat every message is a question. In a group the bot answers only
+  when someone mentions it or starts with `/`, so it stays out of the team's own talk. The
+  answer comes as a card: the reply, the numbers it used and the table each came from, and a
+  button to the board. `ไอดี` (`id`) gives the chat's ID, `แจ้งเตือน` (`alerts`) lists the
+  trucks at risk now, `วิธีใช้` (`help`) says how to ask.
+- **Alerts.** Each truck at most once a day, between 08:00 and 22:00 Bangkok time, at most six
+  pushes a day and 25 minutes apart, five trucks per card. LINE's free plan in Thailand
+  includes 300 pushed messages a month; replies don't count.
+- **What it can't do.** Moving people stays on the board: a draft for the team is never sent
+  from LINE, and LINE never approves one.
+- **Limits.** The two endpoints answer only n8n, which sends `SORTDESK_BOT_TOKEN`. Questions
+  from LINE share the page's model limits, counted per LINE user. n8n compares LINE's
+  signature (HMAC-SHA256 of the raw body with the channel secret) before anything else and
+  answers 401 to a request that doesn't match.
+- **Clock.** The data is a few simulated days, so LINE replays the evening of 13 Dec from 19:50
+  to 22:30 over and over through the real day (`SORTDESK_DEMO_LOOP`).
+
+The workflows are JSON in [`integrations/n8n/workflows`](integrations/n8n/workflows), loaded
+into n8n when it starts. A workflow is loaded again only when its file changes, so the alerts
+remember what they already sent. Edits made in the n8n editor are replaced when the file
+changes; change the file instead.
+
+### Setting up the LINE side
+
+1. Create a LINE Official Account (free plan) at
+   [LINE Official Account Manager](https://manager.line.biz/), then in its settings turn on
+   the Messaging API and pick a provider. That creates the channel; the LINE Developers
+   Console no longer creates one directly.
+2. In the [LINE Developers Console](https://developers.line.biz/console/), open the channel,
+   copy the **Channel secret** (Basic settings) and issue a **Channel
+   access token (long-lived)** (Messaging API). They go in `.env` locally, or in the
+   service's Environment on Render, never in the repository.
+3. On the Messaging API tab, set the **Webhook URL** to `https://<n8n address>/webhook/line`
+   and press **Verify**. Turn on **Use webhook** and **Webhook redelivery** (a message that
+   arrives while the free service is waking is then sent again).
+4. In the LINE Official Account Manager, under response settings, turn off the auto-reply
+   and greeting messages, and allow the account to join group chats if the team will use one.
+5. Add the bot as a friend with the QR code on the Messaging API tab, or invite it to the
+   group. Send `ไอดี` and put the answer in `LINE_ALERT_TO`. Without it the chat works and
+   nothing is pushed.
+
+### On this machine
+
+Put the LINE values and a `SORTDESK_BOT_TOKEN` (`openssl rand -hex 32`) in `.env` (see
+`.env.example`), then:
+
+```bash
+make line
+```
+
+It starts the app, n8n on http://localhost:5678 and a Cloudflare quick tunnel, then prints
+the webhook URL for step 3. The tunnel gets a new address every time it starts, so paste it
+again after a restart.
+
+### Online
+
+The `sortdesk-line` service in `render.yaml` runs the same n8n image on Render's free plan.
+
+1. `make line-db` makes a schema for n8n in the demo's Neon database (the app's roles can't
+   read it) and writes its connection string to `deploy/line.env`. A free Render service
+   loses its disk whenever it sleeps, so n8n keeps its data there.
+2. On Render, the Blueprint adds `sortdesk-line` when this file changes on `main` (or
+   Blueprints > sortdesk > Manual sync). In its Environment, add `LINE_CHANNEL_SECRET`,
+   `LINE_CHANNEL_ACCESS_TOKEN` and the line from `deploy/line.env`, and later
+   `LINE_ALERT_TO`. Render makes `SORTDESK_BOT_TOKEN` and `N8N_ENCRYPTION_KEY` itself.
+3. The webhook URL is the service's address with `/webhook/line`.
+4. A sleeping service runs no schedule. Set the repository variable `LINE_N8N_URL` to the
+   service's address (Settings > Secrets and variables > Actions > Variables) and
+   [`line-wake.yml`](.github/workflows/line-wake.yml) opens it once an hour from 08:07 to
+   21:07, which is enough for a 15-minute tick. That keeps each service up about four hours
+   a day, well inside Render's 750 free hours a month.
+
+The first question after a quiet spell waits for both services to wake, about a minute each.
+If sortdesk doesn't answer in time, the bot says so and asks to try again.
+
+Nobody can take over the n8n editor by opening it first: the image sets the owner itself.
+To sign in, set `SORTDESK_N8N_OWNER_EMAIL` and `SORTDESK_N8N_OWNER_PASSWORD`; without them the
+owner gets a random password and only the workflows run.
+
+The chat workflow started from the n8n template
+[LINE Message API push message and reply](https://n8n.io/workflows/2733) by darrell_tw, which
+wires a webhook to LINE's reply and push APIs with HTTP Request nodes. sortdesk added the
+signature check, the typing indicator, the group rules, the busy reply and the alerts.
+
 ## Tables
 
 | schema | what |

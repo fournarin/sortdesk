@@ -1,5 +1,6 @@
 """HTTP API and the one page that uses it. Run with `make app`."""
 
+import hmac
 import logging
 import math
 import os
@@ -12,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import psycopg
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from langchain_core.runnables import RunnableConfig
@@ -20,7 +21,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from pydantic import BaseModel, Field, StrictBool
 
-from . import db, limits, outbox, summary, tools
+from . import db, limits, line, outbox, summary, tools
 from .agent import BANGKOK, Floor, State, build_graph, lang_of
 from .assistant import Model, ModelError, Number, gemini
 from .planner import Move, after_moves
@@ -166,12 +167,12 @@ def _limit_note(visitor: str, lang: str) -> str | None:
     return LIMIT_NOTES[lang][hit].format(n=model_limits.per_hour, m=model_limits.wait_minutes(visitor))
 
 
-@app.post("/api/ask")
-def ask(req: AskRequest, request: Request) -> AskResponse:
+def _run_ask(question_text: str, as_of: datetime, hours: int, visitor: str) -> tuple[dict[str, Any], str]:
+    """Answer one question, from the model when the limits allow, else from the fixed query."""
     thread_id = uuid.uuid4().hex
-    question: State = {"question": req.question, "as_of": _local(req.as_of).isoformat(), "hours": req.hours}
-    lang = lang_of(req.question)
-    note = _limit_note(request.client.host if request.client else "unknown", lang)
+    question: State = {"question": question_text, "as_of": _local(as_of).isoformat(), "hours": hours}
+    lang = lang_of(question_text)
+    note = _limit_note(visitor, lang)
     try:
         if note:
             state = plain_graph.invoke(question, _config(thread_id))
@@ -186,6 +187,13 @@ def ask(req: AskRequest, request: Request) -> AskResponse:
                 state["answer"]["text"] = f"{state['answer']['text']}\n{NO_MODEL_NOTE[lang]}"
     except psycopg.Error as exc:  # e.g. data is being reloaded, or the 5 s limit
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+    return state, thread_id
+
+
+@app.post("/api/ask")
+def ask(req: AskRequest, request: Request) -> AskResponse:
+    visitor = request.client.host if request.client else "unknown"
+    state, thread_id = _run_ask(req.question, req.as_of, req.hours, visitor)
     return AskResponse(**state["answer"], simulated=True, thread_id=thread_id, draft=state.get("draft"))
 
 
@@ -296,6 +304,93 @@ def overview(as_of: datetime) -> Overview:
         board=got["board"],
         simulated=True,
     )
+
+
+# The LINE chat. n8n checks LINE's signature and sends the replies (see integrations/n8n);
+# these two endpoints only answer n8n, which sends the shared SORTDESK_BOT_TOKEN. Unset, they
+# do not exist.
+BOT_TOKEN = os.environ.get("SORTDESK_BOT_TOKEN", "").strip()
+# the page the cards' button opens
+BOARD_URL = os.environ.get("SORTDESK_PUBLIC_URL", "").strip() or None
+
+
+def now() -> datetime:
+    """The moment a LINE question is about.
+
+    The demo's data is a few simulated days, so SORTDESK_DEMO_LOOP names a stretch of one of
+    them, "start/end", and the clock plays that stretch over and over through the real day.
+    Unset, it is the real time.
+    """
+    real = datetime.now(BANGKOK).replace(second=0, microsecond=0)
+    loop = os.environ.get("SORTDESK_DEMO_LOOP", "").strip()
+    if not loop:
+        return real
+    start, end = (_local(datetime.fromisoformat(part)) for part in loop.split("/"))
+    length = max(1, int((end - start).total_seconds() // 60))
+    minute = real.hour * 60 + real.minute
+    return start + timedelta(minutes=minute % length)
+
+
+def _bot(authorization: str | None) -> None:
+    if not BOT_TOKEN:
+        raise HTTPException(status_code=404)
+    sent = (authorization or "").removeprefix("Bearer ").strip()
+    if not hmac.compare_digest(sent.encode(), BOT_TOKEN.encode()):
+        raise HTTPException(status_code=401, detail="wrong bot token")
+
+
+class LineEvent(BaseModel):
+    event: dict[str, Any]
+
+
+class LineReply(BaseModel):
+    messages: list[dict[str, Any]]
+
+
+class LineAlerts(BaseModel):
+    as_of: str
+    trip_ids: list[int]
+    messages: list[dict[str, Any]]
+
+
+def _alerts(as_of: datetime, skip: set[int], lang: str) -> tuple[list[tools.TripRisk], line.Message | None]:
+    try:
+        trips = [t for t in line.at_risk(_lookup(as_of, hours=3, limit=20)) if t["trip_id"] not in skip]
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
+    return trips, (line.alert_message(trips, as_of, BOARD_URL, lang) if trips else None)
+
+
+@app.post("/api/line/event")
+def line_event(req: LineEvent, authorization: str | None = Header(default=None)) -> LineReply:
+    """The reply to one LINE webhook event. Each LINE user has the same model limits as a visitor."""
+    _bot(authorization)
+    at = now()
+
+    def ask_one(question: str, who: str) -> dict[str, Any]:
+        state, _ = _run_ask(question, at, 3, who)
+        return dict(state["answer"])
+
+    return LineReply(
+        messages=line.messages_for(req.event, ask_one, lambda lang: _alerts(at, set(), lang)[1], BOARD_URL)
+    )
+
+
+@app.get("/api/line/alerts")
+def line_alerts(
+    skip: str = Query("", description="trip ids already sent, comma separated"),
+    lang: str = Query("th", pattern="^(th|en)$"),
+    authorization: str | None = Header(default=None),
+) -> LineAlerts:
+    """The push message for trucks that newly look late, or no message when there are none."""
+    _bot(authorization)
+    try:
+        skipped = {int(x) for x in skip.split(",") if x.strip()}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="skip takes trip ids, e.g. 12,40") from exc
+    at = now()
+    trips, card = _alerts(at, skipped, lang)
+    return LineAlerts(as_of=at.isoformat(), trip_ids=[t["trip_id"] for t in trips], messages=[card] if card else [])
 
 
 @app.get("/api/outbox")

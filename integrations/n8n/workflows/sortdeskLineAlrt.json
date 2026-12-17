@@ -1,0 +1,225 @@
+{
+  "id": "sortdeskLineAlrt",
+  "meta": {
+    "sortdeskVersion": "6f1479bab42d"
+  },
+  "name": "sortdesk · LINE alerts",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/15 * * * *"
+            }
+          ]
+        }
+      },
+      "id": "65713381-d8c9-546f-8bf9-80c985b29abb",
+      "name": "Every 15 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Each truck is pushed at most once a day, only between LINE_ALERT_HOURS (Bangkok time),\n// and at most LINE_ALERT_MAX_PER_DAY times a day: LINE's free plan has 300 pushes a month.\nconst to = ($env.LINE_ALERT_TO || '').trim();\nif (!to || !$env.SORTDESK_URL) return [];\nconst now = new Date();\nconst hour = Number(now.toLocaleString('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', hour12: false }));\nconst [from, until] = ($env.LINE_ALERT_HOURS || '8-22').split('-').map(Number);\nif (hour < from || hour >= until) return [];\nconst memory = $getWorkflowStaticData('global');\nconst today = now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' });\nif (memory.day !== today) Object.assign(memory, { day: today, sent: [], pushes: 0 });\nif (memory.pushes >= Number($env.LINE_ALERT_MAX_PER_DAY || 6)) return [];\n// a host that wakes the workflow from outside can also run the schedule; keep pushes apart\nif (Date.now() - (memory.last || 0) < Number($env.LINE_ALERT_GAP_MINUTES || 25) * 60000) return [];\nreturn [{ json: { to, skip: memory.sent.join(',') } }];"
+      },
+      "id": "0af6f80c-4136-59b3-8251-f9958a07e762",
+      "name": "Already sent today",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SORTDESK_URL }}/api/line/alerts",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SORTDESK_BOT_TOKEN }}"
+            }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "skip",
+              "value": "={{ $json.skip }}"
+            },
+            {
+              "name": "lang",
+              "value": "={{ $env.LINE_ALERT_LANG || 'th' }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "id": "006f8b4c-001c-5fa6-8973-f5638486b438",
+      "name": "Late trucks from sortdesk",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "285fbd09-638f-582e-bb0f-4a1d710f75d4",
+              "leftValue": "={{ $json.messages.length }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "rightValue": 0
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "1bc625e5-b481-524a-a717-02b340a8ed96",
+      "name": "Any new?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.LINE_API_URL || 'https://api.line.me') }}/v2/bot/message/push",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.LINE_CHANNEL_ACCESS_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ to: $('Already sent today').first().json.to, messages: $json.messages }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "e9d19969-a2d9-5729-acdc-bf182fc7c20f",
+      "name": "Push to LINE",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const memory = $getWorkflowStaticData('global');\nconst sent = $('Late trucks from sortdesk').first().json.trip_ids;\nmemory.sent = [...new Set([...(memory.sent || []), ...sent])];\nmemory.pushes = (memory.pushes || 0) + 1;\nmemory.last = Date.now();\nreturn [{ json: { day: memory.day, sent: memory.sent, pushes: memory.pushes } }];"
+      },
+      "id": "36f6cbfe-10d2-5ad1-8340-06d80bdf2f60",
+      "name": "Remember what was sent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        200
+      ]
+    }
+  ],
+  "connections": {
+    "Every 15 minutes": {
+      "main": [
+        [
+          {
+            "node": "Already sent today",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already sent today": {
+      "main": [
+        [
+          {
+            "node": "Late trucks from sortdesk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Late trucks from sortdesk": {
+      "main": [
+        [
+          {
+            "node": "Any new?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any new?": {
+      "main": [
+        [
+          {
+            "node": "Push to LINE",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Push to LINE": {
+      "main": [
+        [
+          {
+            "node": "Remember what was sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Bangkok",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "active": false
+}

@@ -1,0 +1,24 @@
+# Render's free plan puts sortdesk-line to sleep after 15 idle minutes, and a sleeping n8n
+# runs no schedule. This opens it once an hour in the day (08:07 to 21:07 Bangkok), so the
+# alerts workflow gets its quarter-hour tick. Set the repository variable LINE_N8N_URL to
+# the service's address to turn it on; without it the job does nothing.
+name: wake LINE alerts
+
+on:
+  schedule:
+    - cron: "7 1-14 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  wake:
+    if: vars.LINE_N8N_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: open n8n
+        env:
+          URL: ${{ vars.LINE_N8N_URL }}
+        # a cold start takes about a minute
+        run: curl -fsS --retry 6 --retry-delay 15 --retry-all-errors --max-time 90 "${URL%/}/healthz"

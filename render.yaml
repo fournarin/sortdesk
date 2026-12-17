@@ -26,3 +26,51 @@ services:
       # a confirmed move lasts this long, then the floor is back to the data for the next visitor
       - key: SORTDESK_OUTBOX_KEEP_MINUTES
         value: "30"
+      # LINE: the shared key n8n sends (generated once by Render, copied to sortdesk-line),
+      # the evening the LINE answers and alerts replay, and where their buttons open
+      - key: SORTDESK_BOT_TOKEN
+        generateValue: true
+      - key: SORTDESK_DEMO_LOOP
+        value: 2026-12-13T19:50/2026-12-13T22:30
+      - key: SORTDESK_PUBLIC_URL
+        value: https://sortdesk.onrender.com
+
+  # LINE through n8n (README, "LINE"). It sleeps like the demo; the line-wake workflow in
+  # .github wakes it once an hour in the day so the alerts run.
+  - type: web
+    name: sortdesk-line
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./integrations/n8n/Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    envVars:
+      - key: SORTDESK_URL
+        value: https://sortdesk.onrender.com
+      - key: SORTDESK_BOT_TOKEN
+        fromService:
+          type: web
+          name: sortdesk
+          envVarKey: SORTDESK_BOT_TOKEN
+      # encrypts what n8n stores; keep it, or n8n can't read its database
+      - key: N8N_ENCRYPTION_KEY
+        generateValue: true
+      # set in the dashboard, never in this file
+      - key: LINE_CHANNEL_SECRET
+        sync: false
+      - key: LINE_CHANNEL_ACCESS_TOKEN
+        sync: false
+      # the n8n database: the line from deploy/line.env (make line-db)
+      - key: SORTDESK_N8N_DATABASE_URL
+        sync: false
+      # the chat the alerts go to; empty for no alerts
+      - key: LINE_ALERT_TO
+        sync: false
+      - key: LINE_ALERT_LANG
+        value: th
+      # optional, to sign in to the n8n editor
+      - key: SORTDESK_N8N_OWNER_EMAIL
+        sync: false
+      - key: SORTDESK_N8N_OWNER_PASSWORD
+        sync: false
