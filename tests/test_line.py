@@ -665,6 +665,7 @@ def test_n8n_gets_the_unsent_messages_and_reports_them_sent(client, monkeypatch)
     marked = []
     monkeypatch.setattr(api.outbox, "unsent", lambda: [row])
     monkeypatch.setattr(api.outbox, "mark_sent", lambda i: marked.append(i) or True)
+    monkeypatch.setattr(api, "_own_data", lambda: False)
     [got] = client.get("/api/line/outbox", headers=AUTH).json()
     assert (got["outbox_id"], got["retry_key"]) == (4, "k") and got["messages"][0]["text"].startswith("ย้าย 1 คน")
     assert client.post("/api/line/outbox/4/sent", headers=AUTH).json() == {"marked": True} and marked == [4]
