@@ -73,8 +73,9 @@ def text_event(text, source=None, mention=None):
 
 
 class Recorder:
-    def __init__(self):
+    def __init__(self, own_data=False):
         self.asked, self.shown = [], []
+        self.own_data = own_data
 
     def ask(self, question, who):
         self.asked.append((question, who))
@@ -91,7 +92,7 @@ class Recorder:
         return line.risk_message([LATE], AS_OF, BOARD, lang)
 
     def reply(self, event):
-        return line.messages_for(event, self.ask, self.cards, BOARD)
+        return line.messages_for(event, self.ask, self.cards, BOARD, own_data=self.own_data)
 
 
 GROUP = {"type": "group", "groupId": "C9", "userId": "U1"}
@@ -150,6 +151,22 @@ def test_help_answers_in_the_language_asked():
     [th] = Recorder().reply(text_event("วิธีใช้"))
     [en] = Recorder().reply(text_event("help"))
     assert "ข้อมูลจำลอง" in th["text"] and "simulated data" in en["text"]
+
+
+def test_help_and_the_group_greeting_do_not_call_a_hubs_own_data_simulated():
+    own = Recorder(own_data=True)
+    [th] = own.reply(text_event("วิธีใช้"))
+    [en] = own.reply(text_event("help"))
+    assert "ข้อมูลจำลอง" not in th["text"] and th["text"].endswith("สรุปกะ")
+    assert "simulated data" not in en["text"] and en["text"].endswith("shift so far.")
+    [hello] = own.reply({"type": "join", "replyToken": "r", "source": GROUP})
+    assert "ข้อมูลจำลอง" not in hello["text"] and hello["text"].endswith("/ช่วย เพื่อดูวิธีใช้")
+    simulated = Recorder()
+    assert simulated.reply(text_event("วิธีใช้"))[0]["text"] == line.WORDS["th"]["help"]
+    assert simulated.reply(text_event("help"))[0]["text"] == line.WORDS["en"]["help"]
+    assert simulated.reply({"type": "join", "replyToken": "r", "source": GROUP})[0]["text"] == (
+        line.WORDS["th"]["hello_group"]
+    )
 
 
 @pytest.mark.parametrize("lang", ["th", "en"])
@@ -638,6 +655,11 @@ def test_a_confirmed_message_goes_out_word_for_word_with_when_it_was_confirmed()
     assert "20:40 น." in sent["text"] and "ข้อมูลจำลอง" in sent["text"]
 
 
+def test_a_confirmed_message_from_a_hubs_own_data_does_not_call_it_simulated():
+    sent = line.confirmed_message("ย้ายคัดมือ 1 คนไปป้อนสายพาน", AS_OF, own_data=True)
+    assert sent["text"] == "ย้ายคัดมือ 1 คนไปป้อนสายพาน\n\nหัวหน้ากะยืนยันเมื่อ 20:40 น."
+
+
 def test_n8n_gets_the_unsent_messages_and_reports_them_sent(client, monkeypatch):
     row = {"outbox_id": 4, "message": "ย้าย 1 คน", "approved_at": AS_OF, "retry_key": "k"}
     marked = []
@@ -646,6 +668,16 @@ def test_n8n_gets_the_unsent_messages_and_reports_them_sent(client, monkeypatch)
     [got] = client.get("/api/line/outbox", headers=AUTH).json()
     assert (got["outbox_id"], got["retry_key"]) == (4, "k") and got["messages"][0]["text"].startswith("ย้าย 1 คน")
     assert client.post("/api/line/outbox/4/sent", headers=AUTH).json() == {"marked": True} and marked == [4]
+
+
+def test_line_asks_whether_the_hubs_own_files_are_loaded(client, monkeypatch):
+    monkeypatch.setattr(api, "_own_data", lambda: True)
+    [reply] = api._line_reply(text_event("help"))
+    assert "simulated data" not in reply["text"]
+    row = {"outbox_id": 4, "message": "ย้าย 1 คน", "approved_at": AS_OF, "retry_key": "k"}
+    monkeypatch.setattr(api.outbox, "unsent", lambda: [row])
+    [got] = client.get("/api/line/outbox", headers=AUTH).json()
+    assert "ข้อมูลจำลอง" not in got["messages"][0]["text"]
 
 
 def test_the_sending_endpoints_need_the_token_too(client):

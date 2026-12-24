@@ -667,10 +667,12 @@ def queue_message(
     return _flex(ui.bubble(top, body, buttons), f"{ASKS[lang]['queue']}: {alt}", lang)
 
 
-def confirmed_message(message: str, approved_at: datetime) -> Message:
+def confirmed_message(message: str, approved_at: datetime, own_data: bool = False) -> Message:
     """A message exactly as the lead confirmed it on the board, with when that was."""
     at = _hhmm(approved_at.astimezone(BANGKOK))
-    return {"type": "text", "text": f"{message}\n\nหัวหน้ากะยืนยันเมื่อ {at} น. · ข้อมูลจำลอง"[:TEXT_MAX]}
+    # the simulated hub says so under the message; a hub's own records are not simulated
+    simulated = "" if own_data else " · ข้อมูลจำลอง"
+    return {"type": "text", "text": f"{message}\n\nหัวหน้ากะยืนยันเมื่อ {at} น.{simulated}"[:TEXT_MAX]}
 
 
 class RightNow(TypedDict):
@@ -781,18 +783,31 @@ def chat_id(source: dict[str, Any]) -> str:
     return str(source.get("groupId") or source.get("roomId") or source.get("userId") or "")
 
 
+def _said(lang: str, key: str, own_data: bool | Callable[[], bool]) -> str:
+    """A small-talk reply. The help text and the group greeting end with a paragraph calling the hub
+    and its numbers simulated data; when a hub's own files are loaded that paragraph goes, and the
+    rest reads as it does on the simulated hub. `own_data` may be a callable, asked only here, so
+    events the bot stays quiet for never have to look it up."""
+    text = WORDS[lang][key]
+    if key in ("help", "hello_group") and (own_data() if callable(own_data) else own_data):
+        return text.rsplit("\n\n", 1)[0]
+    return text
+
+
 def messages_for(
     event: dict[str, Any],
     ask: Asker,
     cards: Cards,
     board_url: str | None,
     read: Callable[[str, str], question.Asked] = lambda text, who: question.read(text),
+    own_data: bool | Callable[[], bool] = False,
 ) -> list[Message]:
     """What to reply to one LINE event; an empty list means stay quiet.
 
     `read(text, who)` says what a text asks, with the center's own destinations and what `who` asked before.
-    In a group the bot answers only when it is tagged or the message starts with "/", so it
-    does not reply to every message the team sends each other.
+    `own_data` says whether a hub's own files are loaded, so the help text and the group greeting do
+    not call its numbers simulated. In a group the bot answers only when it is tagged or the message
+    starts with "/", so it does not reply to every message the team sends each other.
     """
     source = event.get("source") or {}
     in_group = source.get("type") in ("group", "room")
@@ -800,7 +815,7 @@ def messages_for(
     # a new friend gets the greeting set in LINE Official Account Manager: LINE sends that one itself, so it
     # comes at once even while a free server is still waking up
     if kind == "join":
-        return [_text(WORDS["th"]["hello_group"], "th")]
+        return [_text(_said("th", "hello_group", own_data), "th")]
     if kind != "message" or not event.get("replyToken"):
         return []
     message = event.get("message") or {}
@@ -821,7 +836,7 @@ def messages_for(
     asked = read(text[:500], who)
     if asked.topic in question.SMALL_TALK:
         said = {"thanks": "thanks", "ok": "noted", "bye": "bye"}.get(asked.topic, "help")
-        return [_text(WORDS[lang][said], lang)]
+        return [_text(_said(lang, said, own_data), lang)]
     if card := card_of(asked, text):
         return [cards(card, lang)]
     return [answer_message(ask(text[:500], who), board_url)]

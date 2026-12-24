@@ -1127,6 +1127,12 @@ def _talk(who: str) -> list[Said]:
     return said if time.monotonic() - at < TALK_LASTS_S else []
 
 
+def _own_data() -> bool:
+    """Whether a hub's own files are loaded, so LINE does not call its numbers simulated."""
+    with db.connect() as conn:
+        return tools.own_data(conn)
+
+
 def _line_reply(event: dict[str, Any]) -> list[line.Message]:
     """The reply to one LINE event. Each LINE user has the same model limits as a visitor."""
     at = now()
@@ -1144,7 +1150,9 @@ def _line_reply(event: dict[str, Any]) -> list[line.Message]:
     def read(text: str, who: str) -> question.Asked:
         return question.read(text, _hubs(), _talk(who))  # type: ignore[arg-type]
 
-    return line.messages_for(event, ask_one, lambda card, lang: _line_card(card, lang, at), BOARD_URL, read)
+    return line.messages_for(
+        event, ask_one, lambda card, lang: _line_card(card, lang, at), BOARD_URL, read, own_data=_own_data
+    )
 
 
 @app.post("/api/line/event")
@@ -1204,13 +1212,14 @@ def line_outbox(authorization: str | None = Header(default=None)) -> list[LineCo
     _bot(authorization)
     try:
         rows = outbox.unsent()
+        own_data = _own_data() if rows else False
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail=f"อ่านข้อมูลไม่สำเร็จ: {type(exc).__name__}") from exc
     return [
         LineConfirmed(
             outbox_id=r["outbox_id"],
             retry_key=r["retry_key"],
-            messages=[line.confirmed_message(r["message"], r["approved_at"])],
+            messages=[line.confirmed_message(r["message"], r["approved_at"], own_data=own_data)],
         )
         for r in rows
     ]
