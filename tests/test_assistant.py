@@ -228,6 +228,7 @@ def test_the_bare_trip_id_number_is_sent_back_as_the_internal_id():
     )
     told = json.dumps(sent[1][-1], ensure_ascii=False)
     assert "1 is the truck's internal trip_id" in told and "Leave it out" in told
+    assert "State at least one number" in told  # or the retry can come back with no number at all
     assert state["answer"]["text"] == "นครราชสีมารอคัด 367 ชิ้น"
 
 

@@ -460,18 +460,13 @@ def _unknown_why(unknown: list[str], trip_id: object) -> str:
     """Why numbers no tool gave are not accepted. The bare trip_id is named for what it is:
     told only that no tool gave it, the model once put it in brackets and sent it again (#52)."""
     rest = [n for n in unknown if not (isinstance(trip_id, int) and n == str(trip_id))]
-    if len(rest) == len(unknown):
-        return (
-            f"not accepted. Numbers no tool gave for a truck you named: {unknown}. "
-            "State at least one number from the data, copied exactly."
-        )
-    why = f"not accepted. {trip_id} is the truck's internal trip_id. Leave it out and name the destination instead."
-    if rest:
-        why += (
-            f" Numbers no tool gave for a truck you named: {rest}. "
-            "State at least one number from the data, copied exactly."
-        )
-    return why
+    why = "not accepted."
+    if len(rest) < len(unknown):
+        why += f" {trip_id} is the truck's internal trip_id. Leave it out and name the destination instead."
+    if rest or not unknown:
+        why += f" Numbers no tool gave for a truck you named: {rest}."
+    # always said: the reply may have had no other number, and there is only one retry
+    return f"{why} State at least one number from the data, copied exactly."
 
 
 def _check(state: State, model_name: str) -> State:
