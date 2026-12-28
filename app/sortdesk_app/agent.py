@@ -456,6 +456,24 @@ def _claimed(text: str, trip_id: int | None, state: State) -> str | None:
     return None
 
 
+def _unknown_why(unknown: list[str], trip_id: object) -> str:
+    """Why numbers no tool gave are not accepted. The bare trip_id is named for what it is:
+    told only that no tool gave it, the model once put it in brackets and sent it again (#52)."""
+    rest = [n for n in unknown if not (isinstance(trip_id, int) and n == str(trip_id))]
+    if len(rest) == len(unknown):
+        return (
+            f"not accepted. Numbers no tool gave for a truck you named: {unknown}. "
+            "State at least one number from the data, copied exactly."
+        )
+    why = f"not accepted. {trip_id} is the truck's internal trip_id. Leave it out and name the destination instead."
+    if rest:
+        why += (
+            f" Numbers no tool gave for a truck you named: {rest}. "
+            "State at least one number from the data, copied exactly."
+        )
+    return why
+
+
 def _check(state: State, model_name: str) -> State:
     """Accept the model's reply, send it back once, or give up on it."""
     as_of = datetime.fromisoformat(state["as_of"])
@@ -480,10 +498,7 @@ def _check(state: State, model_name: str) -> State:
         or _claimed(text, args.get("trip_id"), state)
     )
     if kind != "answer" or unknown or not cited or problem:
-        why = problem or (
-            f"not accepted. Numbers no tool gave for a truck you named: {unknown}. "
-            "State at least one number from the data, copied exactly."
-        )
+        why = problem or _unknown_why(unknown, args.get("trip_id"))
         rejected = [{"text": text, "why": why}]
         if state.get("retried"):
             return {"verdict": "fallback", "rejected": rejected}

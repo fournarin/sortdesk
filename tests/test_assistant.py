@@ -222,6 +222,15 @@ def test_the_field_name_trip_id_is_sent_back(named):
     assert state["answer"]["text"] == "นครราชสีมารอคัด 367 ชิ้น"
 
 
+def test_the_bare_trip_id_number_is_sent_back_as_the_internal_id():
+    state, sent, _ = ask(
+        reply("รถไปนครราชสีมา คันที่ 1 รอคัด 367 ชิ้น", trip_id=1), reply("นครราชสีมารอคัด 367 ชิ้น", trip_id=1)
+    )
+    told = json.dumps(sent[1][-1], ensure_ascii=False)
+    assert "1 is the truck's internal trip_id" in told and "Leave it out" in told
+    assert state["answer"]["text"] == "นครราชสีมารอคัด 367 ชิ้น"
+
+
 STOP = {
     "code": "sorter_down",
     "parcels": 300,
